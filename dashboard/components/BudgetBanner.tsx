@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { evaluateBudgets } from "@/lib/db";
 import { monthRange, formatUsd } from "@/lib/format";
+import DismissibleBanner from "./DismissibleBanner";
 
 /**
  * 全站橫幅：本月有預算超標或接近上限時顯示。
@@ -26,8 +27,16 @@ export default async function BudgetBanner() {
     return `${name} ${s.pct.toFixed(0)}%（US$${formatUsd(s.spend)} / US$${formatUsd(s.monthly_limit)}）`;
   };
 
+  const RANK: Record<string, number> = { warn: 1, critical: 2, over: 3 };
+
   return (
-    <div className={`budget-banner ${worst}`} role="status">
+    <DismissibleBanner
+      storageKey="costscale.dismiss.budget"
+      period={range.from}
+      items={hits.map((s) => ({ id: String(s.id), rank: RANK[s.level] ?? 1 }))}
+      className={`budget-banner ${worst}`}
+      hint="收起這則提醒。任何一筆預算變得更嚴重（接近上限 → 嚴重 → 超標）、有新的預算到門檻、或換月時會再出現。"
+    >
       <span className="budget-banner-tag">{TAG[worst]}</span>
       <span className="budget-banner-body">
         {[
@@ -41,6 +50,6 @@ export default async function BudgetBanner() {
       <Link className="budget-banner-link" href="/budgets">
         查看預算
       </Link>
-    </div>
+    </DismissibleBanner>
   );
 }

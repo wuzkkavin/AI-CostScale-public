@@ -2094,6 +2094,26 @@ footer .sep {
 .budget-banner-link:hover {
   text-decoration: underline;
 }
+/* 「知道了」：收起提醒（2026-11-30）。刻意做得比「查看」連結低調，主要動作仍是去看明細。 */
+.budget-banner-dismiss {
+  flex: none;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.budget-banner-dismiss:hover {
+  border-color: currentColor;
+}
+.budget-banner-dismiss:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
 /* 預算進度條的三種狀態。顏色只在這裡定，元件用 class 引用。 */
 .rankbar i.bar-ok {
