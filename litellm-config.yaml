@@ -251,6 +251,23 @@ model_list:
   #     api_key: os.environ/OPENAI_API_KEY
   #   model_info:
   #     pricing_type: payg
+  #
+  # Sonnet 5.5 的不思考版（2026-12-15）。Sonnet 5.5 沒帶思考參數時預設會先思考
+  # （強度 high），思考用掉的 token 算在呼叫端給的 max_tokens 裡。實測：長篇輸出
+  # 給 16,384 上限，約三分之二被思考吃掉，正文寫到一半被切斷；額度在思考階段
+  # 就用完時會回空白。要長篇直接輸出、不需要推理的軟體，改打這一組。
+  # Sonnet 5.5 不接受 {type: disabled}（會回 400），關掉思考只能送
+  # {type: between_tools}，而且不能同時調高強度到 xhigh／max。
+  # 同一把金鑰、同一個模型、價格相同，只差在不思考。啟用方式同上一段。
+  #
+  # - model_name: Sonnet5.5-nothink
+  #   litellm_params:
+  #     model: anthropic/claude-sonnet-5-5
+  #     api_key: os.environ/ANTHROPIC_API_KEY
+  #     thinking:
+  #       type: between_tools
+  #   model_info:
+  #     pricing_type: payg
 
   # ══ 訂閱橋接（Phase 3）══
   # 走 SSH 反向隧道連到家用主機上的橋接服務，由它叫本機已登入的 CLI，
