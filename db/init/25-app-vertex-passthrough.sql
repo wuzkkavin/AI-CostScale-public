@@ -7,7 +7,7 @@
 -- 而真正能用的部署名（groq-fast、gemini-flash-free…）一個都不在裡面。
 --
 -- 修法是把白名單換成明確的部署名。但 vertex_ai/* 不能一律拿掉——
--- 那是 Vertex 直通（passthrough）在用的，某個試穿專案的規格書裡有。
+-- 那是 Vertex 直通（passthrough）在用的，有些專案會直接打這條路。
 -- 直通的模型名是 Google 型錄那一整套，列不完，只能維持萬用。
 --
 -- 所以改成逐軟體標記：只有真的要直通的才保留 vertex_ai/*，

@@ -14,7 +14,7 @@ export function isLocalMode(env: Record<string, string | undefined> = process.en
 
 /** 本機模式下，要排進佇列的上游金鑰操作的白話說明。API 回這一句，畫面也顯示同一句。 */
 export const LOCAL_KEY_NOTICE =
-  "本機安裝模式不能在這個畫面新增、移除或修改上游金鑰：這些操作要排進佇列，由雲端主機上的排程套用，本機模式沒有那支排程，送出後會永遠停在排隊中。";
+  "裝在自己電腦上的版本（本機安裝模式），不能在網頁上新增、移除或修改供應商金鑰與模型：這些動作要靠雲端主機上的排程套用，你的電腦上沒有那支排程，送出後會永遠停在排隊中。";
 
 /** 本機模式移除一把金鑰的正式做法。 */
 export const LOCAL_REMOVE_KEY_STEPS = [
@@ -31,5 +31,5 @@ export const LOCAL_KEY_STEPS = [
   "執行：docker compose -f docker-compose.setup.yml run --rm setup",
   "在選單選「新增 AI 金鑰」，選供應商、貼上金鑰（輸入時畫面不會顯示）。",
   "執行：docker compose up -d",
-  "回到這個畫面重新整理，這一頁會出現新的金鑰尾碼，總覽的上手清單第 1 步會打勾。",
+  "回到這個畫面重新整理，這一頁會出現新的金鑰尾碼，總覽的「開始使用」第 1 步會打勾。",
 ];

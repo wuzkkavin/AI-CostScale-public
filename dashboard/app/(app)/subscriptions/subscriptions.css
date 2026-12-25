@@ -1,0 +1,186 @@
+/* 「訂閱」頁專用樣式。共用元件的樣式在 app/ui.css。 */
+
+.subs-label {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.subs-sub {
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+/* ── 最上面：每月固定支出、額度使用率 ── */
+.subs-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.subs-top > .ledger-cell {
+  min-width: 0;
+}
+.subs-top .subs-sub {
+  margin-top: 0.4rem;
+}
+.subs-top .ui-state {
+  padding: 0;
+}
+.subs-use {
+  list-style: none;
+  display: grid;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+  font-size: var(--text-sm);
+}
+.subs-use .subs-sub {
+  margin-top: 0;
+}
+.subs-use .rankbar {
+  height: 6px;
+  margin: 0.35rem 0;
+}
+.subs-use-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-sm);
+}
+
+/* ── 清單：寬的時候一列三欄，窄的時候變成卡片 ── */
+.subs-list {
+  list-style: none;
+}
+.subs-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  gap: var(--space-xs) var(--space-md);
+  align-items: start;
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--rule-soft);
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+.subs-row:first-child {
+  padding-top: 0;
+}
+.subs-name {
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.subs-main,
+.subs-money {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.subs-amt {
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--ink);
+}
+.subs-tag {
+  margin-left: 0.5rem;
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.subs-off :is(.subs-name, .subs-amt) {
+  color: var(--ink-2);
+}
+.subs-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.subs-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem var(--space-md);
+  margin-top: var(--space-sm);
+  font-size: var(--text-sm);
+}
+.subs-links a {
+  padding: 0.35rem 0;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+/* ── 扣款歷史 ── */
+.subs-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: var(--space-sm) var(--space-md);
+  margin-bottom: var(--space-md);
+}
+.subs-stats .subs-sub {
+  margin-top: 0.3rem;
+}
+table.subs-charges {
+  margin-bottom: var(--space-sm);
+  font-size: var(--text-sm);
+}
+table.subs-charges th {
+  letter-spacing: normal;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+table.subs-charges td small {
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+.subs-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+@media (max-width: 900px) {
+  .subs-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 700px) {
+  .subs-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* 手機：每一筆扣款直排成卡片，不必橫捲 */
+  table.subs-charges,
+  table.subs-charges :is(tbody, tr, td) {
+    display: block;
+  }
+  table.subs-charges thead {
+    display: none;
+  }
+  table.subs-charges tr {
+    padding: var(--space-xs) 0;
+    border-bottom: 1px solid var(--rule-soft);
+  }
+  table.subs-charges tr td {
+    display: grid;
+    grid-template-columns: 6.5rem minmax(0, 1fr);
+    gap: 0 0.5rem;
+    padding: 0.2rem 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  table.subs-charges tr td::before {
+    content: attr(data-label);
+    grid-row: 1 / span 4;
+    color: var(--ink-2);
+  }
+  table.subs-charges tr td > * {
+    grid-column: 2;
+    justify-self: start;
+  }
+  table.subs-charges tr td:empty {
+    display: none;
+  }
+}

@@ -2,12 +2,18 @@ import {
   getPool,
   listApps,
   listQuotaPools,
+  listSubscriptions,
   getFxRate,
   getSubscriptionSavings,
   listRecentAlerts,
 } from "@/lib/db";
+import { badStatus, logConnectProblem } from "@/lib/connect-problem";
+import { describeFailure } from "@/lib/failure-reason";
 import { getKeyInventory, applyActualKeyCounts } from "@/lib/keys";
+import { isLoadFailed, markLoadFailed } from "@/lib/load-state";
+import { monthlyFees } from "@/lib/monthly-fees";
 import { resolveRange } from "@/lib/range";
+import { compareSubscriptions, type SubsVerdict } from "@/lib/subs-value";
 
 /**
  * 營運大屏的資料（2026-09-12）。
@@ -31,13 +37,24 @@ const TPE_MS = 8 * 3_600_000;
  * 軟體的顏色：6 色，2026-09-11 用 dataviz 驗證器在 #06173f 底上跑過
  * （亮度帶、彩度、色弱相鄰分辨、一般視覺分辨、對比全部 PASS）。
  * **依建立順序固定分配，不照排名**——排名每天在變，顏色跟著變的話同一個軟體會換色。
- * ops-manual 是我們自己的測試金鑰，固定灰色；第 7 個之後也歸灰色。
+ * 第 7 個之後歸灰色。
  */
 const APP_PALETTE = ["#179eb7", "#de6506", "#05a869", "#4b88fd", "#e15093", "#af8809"];
 const GRAY = "#56699a";
 const UNATTRIBUTED = "未歸戶";
+/** 軟體清單讀不到時對不出名字，不能寫成「未歸戶」——那是「查過了，真的對不到軟體」。 */
+const APP_UNREAD = "軟體名稱讀不到";
 const FAILED = "未完成（失敗）";
 const OTHER = "其他";
+
+/** 哪一塊讀不到。畫面靠這些代號決定寫「讀不到」，不比對 problems 的中文字。 */
+export type BigScreenPart =
+  | "apps" | "fx" | "alerts" | "month" | "daily" | "hourly" | "flows" | "pools"
+  /** 金鑰盤點：免費額度仍有數字，只是把數用手填的。 */
+  | "keyCounts"
+  | "savings"
+  /** 失敗的請求。最近異常的另一個來源是 alerts。 */
+  | "failures";
 
 export type BigScreenData = {
   generatedAt: string;
@@ -51,8 +68,21 @@ export type BigScreenData = {
   apps: { name: string; color: string; calls: number; spendUsd: number; tokens: number; idle: boolean }[];
   models: { name: string; calls: number; spendUsd: number; kind: "model" | "fail" | "other" }[];
   pools: { name: string; used: number; failed: number; limit: number | null; keys: number; auto: boolean }[];
-  savings: { rows: { provider: string; apiTwd: number; feeTwd: number; noData: string | null; tokens: number }[]; apiTwd: number; feeTwd: number };
+  /** 停用中的免費額度有幾個。pools 只列啟用的，是空的時候靠它分辨「沒設定」與「都停用」。 */
+  poolsOff: number;
+  /** 金額都是整數台幣；各欄的意思見 lib/subs-value.ts 的 compareSubscriptions。 */
+  savings: {
+    verdict: SubsVerdict;
+    saved: number;
+    savedMeasured: number;
+    unknownCount: number;
+    unknownFee: number;
+    noFee: string[];
+    rows: { provider: string; apiTwd: number; feeTwd: number }[];
+  };
   events: { at: string; level: "info" | "warn" | "crit" | "good"; text: string }[];
+  /** 讀不到的那幾塊；對應欄位裡的 0 與空陣列不是真的 0，不可以拿來顯示。 */
+  unread: BigScreenPart[];
   problems: string[];
 };
 
@@ -61,33 +91,25 @@ function taipeiDayStartUtc(now: Date): Date {
 }
 
 async function gatewayHealth(): Promise<{ ok: boolean; detail: string }> {
-  const base = process.env.LITELLM_BASE_URL ?? "http://localhost:4000";
+  const base = process.env.LITELLM_BASE_URL || "http://localhost:4000";
   try {
     const res = await fetch(`${base}/health/liveliness`, { cache: "no-store", signal: AbortSignal.timeout(4000) });
     const body = await res.text();
     // 只看狀態碼不夠：佔著那個埠的若是別的服務，一樣回 200（L-212，2026-09-10 實際踩過）。
     if (res.ok && body.toLowerCase().includes("alive")) return { ok: true, detail: "正常" };
-    return { ok: false, detail: `回應不對（HTTP ${res.status}）` };
+    return { ok: false, detail: res.ok ? "回應異常" : badStatus(res.status) };
   } catch (e) {
-    return { ok: false, detail: `連不到：${e instanceof Error ? e.message.slice(0, 40) : String(e)}` };
+    return { ok: false, detail: logConnectProblem("bigscreen gateway", e) };
   }
-}
-
-/** 失敗原因翻成人話。錯誤訊息裡夾帶的金鑰片段一律遮掉，不上大屏。 */
-function describeFailure(code: string | null, cls: string | null, msg: string | null): { level: "warn" | "crit"; text: string } {
-  const m = (msg ?? "").replace(/(sk-|AIza|AQ\.)[A-Za-z0-9_*.\-]+/g, "〔金鑰〕");
-  if (/budget has been exceeded/i.test(m) || /budget/i.test(cls ?? "")) return { level: "crit", text: "超過每月上限，閘道拒絕（429）" };
-  if (/Claude 訂閱額度/.test(m)) return { level: "warn", text: "Claude 訂閱額度到頂或低於保留量，橋接擋下" };
-  if (/Malformed API Key/i.test(m)) return { level: "crit", text: "金鑰格式錯誤（少了 Bearer 前綴）" };
-  if (/Virtual Key expected/i.test(m)) return { level: "crit", text: "拿上游金鑰直接打閘道，應改用虛擬金鑰（401）" };
-  if (code === "429") return { level: "warn", text: /gemini/i.test(m) ? "Gemini 上游限流（429）" : "上游限流（429）" };
-  if (code === "401") return { level: "crit", text: "驗證失敗（401）" };
-  if (code && Number(code) >= 500) return { level: "warn", text: `上游錯誤（${code}）` };
-  return { level: "warn", text: m.slice(0, 40) || "失敗（沒有錯誤訊息）" };
 }
 
 export async function getBigScreenData(): Promise<BigScreenData> {
   const problems: string[] = [];
+  const unread: BigScreenPart[] = [];
+  const miss = (part: BigScreenPart, text: string) => {
+    unread.push(part);
+    problems.push(text);
+  };
   const now = new Date();
   const thisMonth = resolveRange({});
   const monthStart = new Date(thisMonth.from);
@@ -102,8 +124,14 @@ export async function getBigScreenData(): Promise<BigScreenData> {
     listApps(),
     listQuotaPools(),
     getKeyInventory().catch(() => null),
-    listRecentAlerts(5).catch(() => []),
+    listRecentAlerts(5).catch(() => markLoadFailed([])),
   ]);
+
+  if (isLoadFailed(apps)) miss("apps", "軟體清單讀不到");
+  if (isLoadFailed(fxRate)) miss("fx", "匯率讀不到");
+  if (isLoadFailed(alerts)) miss("alerts", "預算告警讀不到");
+
+  const noApp = isLoadFailed(apps) ? APP_UNREAD : UNATTRIBUTED;
 
   // api_key → 軟體名。舊金鑰（換過鑰的）也要對得回去，否則那些花費會跑進「未歸戶」。
   const keyToApp = new Map<string, string>();
@@ -115,7 +143,7 @@ export async function getBigScreenData(): Promise<BigScreenData> {
   const colorOf = new Map<string, string>();
   let slot = 0;
   for (const a of activeApps) {
-    if (a.name === "ops-manual" || slot >= APP_PALETTE.length) colorOf.set(a.name, GRAY);
+    if (slot >= APP_PALETTE.length) colorOf.set(a.name, GRAY);
     else colorOf.set(a.name, APP_PALETTE[slot++]);
   }
 
@@ -132,7 +160,7 @@ export async function getBigScreenData(): Promise<BigScreenData> {
     const x = r.rows[0];
     month = { spendUsd: Number(x.s), calls: Number(x.n), tokens: Number(x.t), failed: Number(x.f) };
   } catch (e) {
-    problems.push("本月總量讀不到");
+    miss("month", "本月總量讀不到");
     console.warn("[bigscreen] month", e);
   }
 
@@ -152,12 +180,12 @@ export async function getBigScreenData(): Promise<BigScreenData> {
       daily.push({ day: d.slice(5).replace("-", "/"), usd: v?.s ?? 0, calls: v?.n ?? 0 });
     }
   } catch (e) {
-    problems.push("每日花費讀不到");
+    miss("daily", "每日花費讀不到");
     console.warn("[bigscreen] daily", e);
   }
 
   // ── 近 24 小時每小時（台北）──
-  // 2026-09-12 以前是「今日」，午夜一過就歸零——User：「今日每小時呼叫一直都沒有出現任何內容」，
+  // 2026-09-12 以前是「今日」，午夜一過就歸零——使用者回饋：「今日每小時呼叫一直都沒有出現任何內容」，
   // 實查當時台北 01:12、今天只有 1 次呼叫。改成往回滾 24 小時，任何時候打開都有內容。
   const HOUR_MS = 3_600_000;
   const hourStart = new Date(Math.floor(now.getTime() / HOUR_MS) * HOUR_MS - 23 * HOUR_MS);
@@ -171,10 +199,11 @@ export async function getBigScreenData(): Promise<BigScreenData> {
     );
     for (const x of r.rows) byHour.set(String(x.h), Number(x.n));
   } catch (e) {
-    problems.push("近 24 小時讀不到");
+    miss("hourly", "近 24 小時讀不到");
     console.warn("[bigscreen] hourly", e);
   }
-  for (let i = 0; i < 24; i++) {
+  // 讀不到就不補 0：補了會變成「24 小時都沒有呼叫」
+  for (let i = 0; i < 24 && !unread.includes("hourly"); i++) {
     const t = new Date(hourStart.getTime() + i * HOUR_MS);
     const tp = new Date(t.getTime() + TPE_MS).toISOString();
     const hh = tp.slice(11, 13);
@@ -201,7 +230,7 @@ export async function getBigScreenData(): Promise<BigScreenData> {
       [monthStart.toISOString(), monthEnd.toISOString(), FAILED, OTHER]
     );
     for (const x of r.rows) {
-      const app = (x.api_key && keyToApp.get(String(x.api_key))) || UNATTRIBUTED;
+      const app = (x.api_key && keyToApp.get(String(x.api_key))) || noApp;
       const a = appAgg.get(app) ?? { calls: 0, spend: 0, tokens: 0 };
       a.calls += Number(x.n); a.spend += Number(x.s); a.tokens += Number(x.t);
       appAgg.set(app, a);
@@ -210,11 +239,12 @@ export async function getBigScreenData(): Promise<BigScreenData> {
       modelAgg.set(String(x.mg), m);
     }
   } catch (e) {
-    problems.push("軟體與模型流向讀不到");
+    miss("flows", "軟體與模型流向讀不到");
     console.warn("[bigscreen] flows", e);
   }
 
-  const appsOut: BigScreenData["apps"] = activeApps.map((a) => {
+  // 流向讀不到時不列軟體：列了會變成每個都「閒置」、花費 0
+  const appsOut: BigScreenData["apps"] = (unread.includes("flows") ? [] : activeApps).map((a) => {
     const v = appAgg.get(a.name) ?? { calls: 0, spend: 0, tokens: 0 };
     return { name: a.name, color: colorOf.get(a.name) ?? GRAY, calls: v.calls, spendUsd: v.spend, tokens: v.tokens, idle: v.calls === 0 };
   });
@@ -233,7 +263,7 @@ export async function getBigScreenData(): Promise<BigScreenData> {
   const rest = ranked.slice(4).reduce((s, [, v]) => ({ calls: s.calls + v.calls, spend: s.spend + v.spend }), { calls: modelAgg.get(OTHER)?.calls ?? 0, spend: modelAgg.get(OTHER)?.spend ?? 0 });
   if (rest.calls > 0) modelsOut.push({ name: OTHER, calls: rest.calls, spendUsd: rest.spend, kind: "other" });
 
-  // ── 免費額度：把數跟著閘道設定走（2026-09-12 User：「應該是會隨著金鑰變動，而不是固定的」）──
+  // ── 免費額度：把數跟著閘道設定走──
   const pools: BigScreenData["pools"] = applyActualKeyCounts(poolsRaw, inventory)
     .filter((p) => p.enabled)
     .map((p) => ({
@@ -244,19 +274,37 @@ export async function getBigScreenData(): Promise<BigScreenData> {
       keys: p.key_count,
       auto: p.keyCountSource === "gateway",
     }));
-  if (!inventory || inventory.configError) problems.push("金鑰盤點讀不到，免費額度暫用手填的把數");
+  if (isLoadFailed(poolsRaw)) {
+    markLoadFailed(pools);
+    miss("pools", "免費額度讀不到");
+  }
+  if (!inventory || inventory.configError) miss("keyCounts", "金鑰盤點讀不到，免費額度暫用手填的把數");
 
-  // ── 訂閱省下多少（與總覽頁同一支函式、同一個本月區間）──
-  let savings: BigScreenData["savings"] = { rows: [], apiTwd: 0, feeTwd: 0 };
+  // ── 訂閱省下多少（與總覽頁同一支計算、同一個本月區間）──
+  let savings: BigScreenData["savings"] = { verdict: "empty", saved: 0, savedMeasured: 0, unknownCount: 0, unknownFee: 0, noFee: [], rows: [] };
   try {
-    const rows = await getSubscriptionSavings(monthStart, monthEnd, fxRate.rate);
-    savings = {
-      rows: rows.map((s) => ({ provider: s.provider, apiTwd: s.apiTwd, feeTwd: s.feeTwd, noData: s.noDataReason, tokens: s.tokens })),
-      apiTwd: rows.reduce((n, s) => n + s.apiTwd, 0),
-      feeTwd: rows.reduce((n, s) => n + s.feeTwd, 0),
-    };
+    const [rows, subscriptions] = await Promise.all([
+      getSubscriptionSavings(monthStart, monthEnd, fxRate.rate),
+      listSubscriptions(),
+    ]);
+    // 查詢函式失敗時不拋錯，下面的 catch 接不到。月費要用匯率換，匯率讀不到也不能算。
+    if (isLoadFailed(rows) || isLoadFailed(subscriptions) || isLoadFailed(fxRate)) {
+      markLoadFailed(savings);
+      miss("savings", "訂閱省下多少讀不到");
+    } else {
+      const v = compareSubscriptions(rows, monthlyFees(subscriptions, fxRate));
+      savings = {
+        verdict: v.verdict,
+        saved: v.saved,
+        savedMeasured: v.savedMeasured,
+        unknownCount: v.unknown.length,
+        unknownFee: v.unknownFee,
+        noFee: v.noFee,
+        rows: v.measured.map(({ provider, apiTwd, feeTwd }) => ({ provider, apiTwd, feeTwd })),
+      };
+    }
   } catch (e) {
-    problems.push("訂閱省下多少讀不到");
+    miss("savings", "訂閱省下多少讀不到");
     console.warn("[bigscreen] savings", e);
   }
 
@@ -272,11 +320,11 @@ export async function getBigScreenData(): Promise<BigScreenData> {
     );
     for (const x of r.rows) {
       const d = describeFailure(x.code, x.cls, x.msg);
-      const who = (x.api_key && keyToApp.get(String(x.api_key))) || UNATTRIBUTED;
+      const who = (x.api_key && keyToApp.get(String(x.api_key))) || noApp;
       events.push({ at: new Date(x.at).toISOString(), level: d.level, text: `${who}${x.mg ? ` · ${x.mg}` : ""}：${d.text}` });
     }
   } catch (e) {
-    problems.push("失敗紀錄讀不到");
+    miss("failures", "失敗紀錄讀不到");
     console.warn("[bigscreen] failures", e);
   }
   for (const a of alerts) {
@@ -313,8 +361,10 @@ export async function getBigScreenData(): Promise<BigScreenData> {
     apps: appsOut,
     models: modelsOut,
     pools,
+    poolsOff: poolsRaw.filter((p) => !p.enabled).length,
     savings,
     events: collapsed.slice(0, 12),
+    unread,
     problems,
   };
 }

@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS costscale.app_subscriptions (
 );
 
 -- 軟體層級的備註與複查日。
--- 複查日的用途：像某個試穿專案這種「現在只有自己用、開賣後必須關掉訂閱」的情況，
+-- 複查日的用途：像「現在只有自己用、開賣後必須關掉訂閱」這種情況，
 -- 靠人記得是不可靠的。填一個日期，到期前一週儀表板會跳橫幅。
 ALTER TABLE costscale.apps ADD COLUMN IF NOT EXISTS sub_note   TEXT;
 ALTER TABLE costscale.apps ADD COLUMN IF NOT EXISTS review_at  DATE;

@@ -1,0 +1,223 @@
+/* 「請求紀錄」頁籤專用樣式，class 一律 req- 開頭。共用的表格樣式在上一層的 usage.css。 */
+.req-filter {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: var(--space-xs) var(--space-sm);
+}
+.req-filter-box {
+  margin-block: var(--space-sm);
+}
+/* 桌面固定展開、不顯示收合列。瀏覽器不支援這個選取器時維持可收合，不會變成打不開 */
+@supports selector(::details-content) {
+  @media (min-width: 769px) {
+    .req-filter-box > .ui-disclosure {
+      border: none;
+    }
+    .req-filter-box > .ui-disclosure::details-content {
+      content-visibility: visible;
+    }
+    .req-filter-box > .ui-disclosure > summary {
+      display: none;
+    }
+    .req-filter-box .ui-disclosure-body {
+      padding: 0;
+    }
+  }
+}
+/* 目前條件跟標題同一行；條件多的時候在自己那一欄往下折 */
+.req-filter-box > .ui-disclosure > summary {
+  flex-wrap: nowrap;
+}
+.req-filter-box .ui-disclosure-title {
+  flex: none;
+}
+.req-filter-box .ui-disclosure-hint {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 768px) {
+  .req-filter-box {
+    margin-block: var(--space-2xs);
+  }
+  .req-filter-box > .ui-disclosure > summary {
+    padding-block: 0.3rem;
+  }
+  /* 名稱很長時最多三行，第一筆紀錄才留得在第一屏；完整條件展開後看得到 */
+  .req-filter-box > .ui-disclosure:not([open]) .ui-disclosure-hint {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+}
+.req-filter-actions,
+.req-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.req-pager {
+  margin-top: var(--space-xs);
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+.req-pager > span {
+  flex: 1 1 auto;
+}
+.req-link {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.req-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--space-sm);
+}
+.req-head > p {
+  grid-column: 1 / -1;
+}
+
+/* 一筆一行，一頁 25 筆才不會太長 */
+table.ledger.usage-table.req-table td {
+  padding-block: 0.3rem;
+  vertical-align: middle;
+}
+.req-table .req-at {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.req-table .req-app {
+  font-weight: 600;
+}
+.req-table :is(.req-app, .req-model) {
+  overflow-wrap: anywhere;
+}
+.req-table .req-status {
+  white-space: nowrap;
+}
+.req-table .req-cost {
+  font-weight: 600;
+}
+.req-table .req-more {
+  width: 1%;
+  text-align: right;
+}
+/* 滑鼠操作時按鈕矮一點，一列才能壓在 40px 內；觸控裝置維持共用元件的高度 */
+@media (min-width: 901px) and (hover: hover) {
+  .req-table .req-more .ui-btn {
+    min-height: 1.8rem;
+    padding-block: 0;
+  }
+}
+.req-table .req-open td {
+  border-bottom-color: transparent;
+}
+.req-detail dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-btn);
+  background: var(--paper-3);
+  overflow-wrap: anywhere;
+}
+.req-detail .req-wide {
+  grid-column: 1 / -1;
+}
+.req-detail dt {
+  color: var(--ink-2);
+}
+.req-detail dd {
+  margin: 0;
+}
+
+/* 平板與手機：token 收進「詳細」，按鈕才不會被擠到畫面外 */
+@media (max-width: 900px) {
+  .req-filter {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .req-filter-actions {
+    grid-column: 1 / -1;
+  }
+  .req-table .req-tokens {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .req-filter {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 手機：第一行時間與結果，第二行軟體與金額，第三行模型與「詳細」 */
+@media (max-width: 600px) {
+  .req-table > tbody > tr.req-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.1rem var(--space-sm);
+    padding-block: 0.5rem;
+  }
+  .req-table > tbody > tr.req-open {
+    border-bottom: none;
+  }
+  .table-scroll table.ledger.req-table .req-row > td {
+    display: block;
+    padding: 0;
+    font-size: var(--text-sm);
+    text-align: left;
+  }
+  .table-scroll table.ledger.req-table .req-row > .req-app {
+    grid-area: 2 / 1;
+    font-size: var(--text-base);
+  }
+  .table-scroll table.ledger.req-table .req-row > .req-model {
+    grid-area: 3 / 1;
+  }
+  .table-scroll table.ledger.req-table .req-row > :is(.req-status, .req-cost, .req-more) {
+    width: auto;
+    text-align: right;
+  }
+  .table-scroll table.ledger.req-table .req-row > .req-status {
+    grid-area: 1 / 2;
+  }
+  .table-scroll table.ledger.req-table .req-row > .req-cost {
+    grid-area: 2 / 2;
+    font-size: var(--text-base);
+  }
+  .table-scroll table.ledger.req-table .req-row > .req-more {
+    grid-area: 3 / 2;
+  }
+  .req-row > .req-more .ui-btn {
+    padding-inline: 0;
+  }
+  .table-scroll table.ledger.req-table .req-row > .req-tokens {
+    display: none;
+  }
+  .req-detail dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .req-detail dl > div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-sm);
+  }
+  .req-detail dt {
+    flex: none;
+  }
+  .req-detail dd {
+    min-width: 0;
+    text-align: right;
+  }
+  .req-detail dl > .req-raw {
+    display: block;
+  }
+  .req-raw dd {
+    text-align: left;
+  }
+}

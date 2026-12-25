@@ -3,7 +3,7 @@
 把 GCP Vertex AI 的用量抓進 CostScale。
 
 **這是專案層的總量，含經過閘道的那一部分**（閘道的 vertex_project 就是同一個
-your-gcp-project），不是只有直連。原本的註解寫「沒有經過閘道那部分」是錯的，
+GCP 專案），不是只有直連。原本的註解寫「沒有經過閘道那部分」是錯的，
 2026-08-25 實測更正：直連量＝本表總量 − LiteLLM 的 vertex_ai 用量。
 
 用 Cloud Monitoring 的 publisher 計量，取每日每模型的呼叫次數與 token，
@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
 SA_PATH = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "/root/vertex-sa.json")
-PROJECT = os.environ.get("GCP_PROJECT", "your-gcp-project")
+PROJECT = os.environ["GCP_PROJECT"]  # 不給預設值：抓錯專案的數字看起來一樣正常
 DAYS = int(os.environ.get("GCP_FETCH_DAYS", "7"))
 DSN = os.environ["DATABASE_URL"]
 LITELLM_URL = os.environ.get("LITELLM_BASE_URL", "http://litellm:4000")
@@ -61,7 +61,7 @@ def fetch_series(token: str, metric: str, start, end, group_by_type: bool, align
     """回傳 [(model, date, type, 值)]；group_by_type=False 時 type 為 None
 
     align 是 alignmentPeriod 的秒數。Cloud Monitoring 的分桶是**從 endTime 往回推**
-    （2026-08-25 實測，見第六十節），所以呼叫端必須自己把 endTime 對齊到 UTC 午夜，
+    （2026-08-25 實測），所以呼叫端必須自己把 endTime 對齊到 UTC 午夜，
     否則分桶會跟著執行時刻漂移。日期取 startTime 那一端。
     """
     fields = ["resource.label.model_user_id"]

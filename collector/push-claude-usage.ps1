@@ -104,10 +104,10 @@ if ($LoopMinutes -gt 0) {
   while ($true) {
     try {
       # 路徑要自己加引號。`-ArgumentList` 收陣列時是**用空白串起來、不會補引號**，
-      # 而這個專案的路徑含空白（`260818-AI CostScale`），powershell 會把
-      # `-File D:\...\260818-AI` 當成檔名、找不到、回 -196608（0xFFFD0000）而且
+      # 而專案的路徑可以含空白（例如 `my folder`），powershell 會把
+      # `-File D:\...\my` 當成檔名、找不到、回 -196608（0xFFFD0000）而且
       # **不會產生任何紀錄**——迴圈看起來在跑，實際上每一輪都什麼都沒做。
-      # 2026-09-07 裝好當下就是這樣，靠迴圈自己印退出碼才抓到（B-5 的同一類）。
+      # 靠迴圈自己印退出碼才看得到。
       $p = Start-Process -FilePath 'powershell.exe' -PassThru -WindowStyle Hidden -Wait `
         -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
                         '-File', ('"{0}"' -f $PSCommandPath))
@@ -136,7 +136,25 @@ if (-not $Token) {
 }
 $Endpoint = Get-EnvValue 'COSTSCALE_CLI_USAGE_URL'
 if (-not $Endpoint) { $Endpoint = $env:COSTSCALE_ENDPOINT }
-if (-not $Endpoint) { $Endpoint = 'https://cost.example.com/api/cli-usage' }
+
+# 回報網址沒有預設值：沒設定就不送，避免把用量與 token 送到別人的主機。
+if (-not $Endpoint) {
+  if ($DryRun) {
+    Write-Output '提醒：還沒設定回報網址，正式執行前要先設定。'
+  } else {
+    Write-Log 'ERROR 沒有設定回報網址（COSTSCALE_CLI_USAGE_URL），沒有送出任何資料。'
+    $help = @(
+      '沒有設定回報網址，所以沒有送出任何資料。'
+      '回報網址是「你的儀表板網址後面加 /api/cli-usage」。'
+      '設定方法（做其中一種即可）：'
+      '  1. 重新執行安裝（雙擊 collector 資料夾的 1-安裝.bat），照畫面貼上你的儀表板網址。'
+      '  2. 在命令提示字元執行下面這一行，然後登出 Windows 再重新登入：'
+      '     setx COSTSCALE_CLI_USAGE_URL "https://你的儀表板網址/api/cli-usage"'
+    ) -join [Environment]::NewLine
+    Write-Error $help -ErrorAction Continue
+    exit 1
+  }
+}
 
 if (-not $Token) {
   Write-Log 'ERROR 找不到可用的 token，停止。'

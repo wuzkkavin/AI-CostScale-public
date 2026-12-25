@@ -1,0 +1,75 @@
+/* 設定總覽：每列「名稱與說明｜目前的值｜去哪裡改」 */
+.setpage-note {
+  margin-top: var(--space-sm);
+}
+.setpage-group {
+  margin-top: var(--space-md);
+}
+.setpage-group .panel {
+  padding-block: var(--space-sm);
+}
+.setpage-group h2 {
+  font-size: var(--text-md);
+  font-weight: 700;
+  line-height: 1.5;
+}
+.setpage-list {
+  list-style: none;
+}
+.setpage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3fr);
+  align-items: center;
+  gap: var(--space-2xs) var(--space-sm);
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--rule-soft);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.setpage-list > .setpage-row:first-child {
+  border-top: none;
+}
+.setpage-name {
+  display: block;
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+.setpage-desc,
+.setpage-install {
+  color: var(--ink-2);
+}
+.setpage-value {
+  overflow-wrap: anywhere;
+}
+.setpage-values {
+  list-style: none;
+}
+.setpage-value.is-unset {
+  color: var(--ink-2);
+}
+.setpage-value:is(.is-failed, .is-alert) {
+  font-weight: 600;
+  color: var(--neg-text);
+}
+.setpage-where {
+  text-align: right;
+}
+.setpage-install code {
+  display: inline-block;
+  margin-left: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .setpage-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.25rem var(--space-xs);
+  }
+  .setpage-row > :first-child {
+    grid-column: 1 / -1;
+  }
+  .setpage-where {
+    max-width: 12rem;
+  }
+}

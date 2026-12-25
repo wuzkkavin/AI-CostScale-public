@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 
 /**
  * 亮暗切換。
@@ -37,6 +37,20 @@ function getServerSnapshot(): boolean {
 export default function ThemeToggle() {
   const dark = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
+  // 開發模式（或補水失敗重畫）時 React 會把 <html> 的屬性還原成伺服器的值，
+  // 在畫面繪製前照儲存的選擇套回去。正式環境一般情況下沒有作用。
+  useLayoutEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved !== "light" && saved !== "dark") return;
+      if (document.documentElement.getAttribute("data-theme") === saved) return;
+      document.documentElement.setAttribute("data-theme", saved);
+      for (const notify of listeners) notify();
+    } catch {
+      // localStorage 不可用時維持目前外觀
+    }
+  }, []);
+
   function toggle() {
     // 直接讀 DOM 而不是用 dark 這個變數：避免閉包拿到過期的值。
     const next =
@@ -51,7 +65,13 @@ export default function ThemeToggle() {
   }
 
   return (
-    <button className="btn-ghost" onClick={toggle} type="button" aria-pressed={!dark}>
+    <button
+      className="btn-ghost theme-toggle"
+      onClick={toggle}
+      type="button"
+      aria-label={dark ? "切換到亮色" : "切換到暗色"}
+      title={dark ? "切換到亮色" : "切換到暗色"}
+    >
       {dark ? (
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
           <circle cx="12" cy="12" r="4" />
@@ -62,7 +82,7 @@ export default function ThemeToggle() {
           <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
         </svg>
       )}
-      <span>{dark ? "亮色" : "暗色"}</span>
+      <span className="tool-label">{dark ? "亮色" : "暗色"}</span>
     </button>
   );
 }

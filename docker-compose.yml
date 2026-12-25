@@ -97,8 +97,7 @@ services:
     environment:
       DATABASE_URL: postgresql://costscale:${DB_PASSWORD}@db:5432/costscale
       LITELLM_BASE_URL: http://litellm:4000
-      # 給專案貼的閘道網址（「應用程式」頁的接入範例）。這個服務只拿這裡列出的變數，不讀整份 .env
-      GATEWAY_PUBLIC_URL: ${GATEWAY_PUBLIC_URL:-}
+      # 這個服務只拿這裡列出的變數，不讀整份 .env
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
       AUTH_SECRET: ${AUTH_SECRET}
       # 看板（Phase 5）：GitHub 同步與把編輯寫回 doc/status.json 都要它。
@@ -119,7 +118,7 @@ services:
       # 儀表板網址。雲端主機的覆寫檔會用 .env 的 AUTH_URL 取代這一行；沒設時（開發、本機模式的舊 .env）
       # 退回 http://localhost:<DASH_PORT>。
       AUTH_URL: ${AUTH_URL:-http://localhost:${DASH_PORT:-3000}}
-      # 安裝模式。local＝裝在自己電腦上：金鑰管理頁改顯示本機做法、上手清單的文字改成本機版本。空值＝雲端主機。
+      # 安裝模式。local＝裝在自己電腦上：「金鑰與模型」頁改顯示本機做法、「開始使用」的文字改成本機版本。空值＝雲端主機。
       COSTSCALE_MODE: ${COSTSCALE_MODE:-}
       # 是否信任 X-Forwarded-For／X-Real-IP 當登入鎖定的來源 IP。預設 0（不信任，所有來源算同一個）：
       # 沒有 nginx 覆寫這兩個標頭時，用戶端可以任意填。雲端主機的覆寫檔設為 1（nginx 會把它設成真正的來源）。
@@ -137,12 +136,42 @@ services:
       # App Hub 看板讀花費用的 token。未設定時 /api/hub/spend 回 503（停用）。
       # 預設關比預設開安全——忘了設定會得到 503，而不是一個沒有保護的端點。
       HUB_API_TOKEN: ${HUB_API_TOKEN:-}
+      # 對外網址與安裝位置。畫面上的接入範例、遙測接線指令、告警信連結、
+      # 修正步驟都從這三個值組出來，程式裡不寫死任何網域。沒設定時畫面會顯示「還沒設定」。
+      # 儀表板網址沒設 PUBLIC_DASHBOARD_URL 時會改讀 AUTH_URL。
+      PUBLIC_DASHBOARD_URL: ${PUBLIC_DASHBOARD_URL:-}
+      # 舊版寫進 .env 的名字是 GATEWAY_PUBLIC_URL，沒改名的安裝照樣讀得到。
+      PUBLIC_GATEWAY_URL: ${PUBLIC_GATEWAY_URL:-${GATEWAY_PUBLIC_URL:-}}
+      COSTSCALE_INSTALL_DIR: ${COSTSCALE_INSTALL_DIR:-}
+      # 有接 GCP 用量抓取（選用功能）才需要：被監控的專案代號，用來從專案總量扣掉經閘道的部分。
+      GCP_PROJECT: ${GCP_PROJECT:-}
+      # 閘道的 Vertex AI 用哪一個 GCP 專案。儀表板只拿來顯示，沒填就寫「專案還沒設定」。
+      VERTEX_PROJECT: ${VERTEX_PROJECT:-}
+      # 多數人不用填。只有閘道的 Vertex 後來改用另一個 GCP 專案時，才填改用的那一天。
+      VERTEX_GATEWAY_MOVED_DAY: ${VERTEX_GATEWAY_MOVED_DAY:-}
+      # 頁尾版本號後面的文字與連結。沒填就顯示軟體名稱。
+      FOOTER_TEXT: ${FOOTER_TEXT:-}
+      FOOTER_URL: ${FOOTER_URL:-}
+      # 模型快停用時，提前幾天出現在待處理事項。沒填是 10 天。
+      MODEL_EXPIRY_WARN_DAYS: ${MODEL_EXPIRY_WARN_DAYS:-}
+      # 儀表板同時開幾條資料庫連線（沒填是 10）、排隊最多等幾毫秒（沒填是 10000）。
+      DB_POOL_MAX: ${DB_POOL_MAX:-}
+      DB_POOL_TIMEOUT_MS: ${DB_POOL_TIMEOUT_MS:-}
+      # 內部連線，沒填就用程式的預設值，多數人不用填。
+      # 前兩個是容器裡的路徑，要改就得連下面 volumes 的掛載位置一起改。
+      LITELLM_CONFIG_PATH: ${LITELLM_CONFIG_PATH:-}
+      UPSTREAM_KEY_SPOOL: ${UPSTREAM_KEY_SPOOL:-}
+      BRIDGE_HEALTH_URL: ${BRIDGE_HEALTH_URL:-}
+      # 有沒有裝好訂閱橋接（選用功能，INSTALL.md 第 9 節）。裝好之後在 .env 填 1。
+      # 不能看 BRIDGE_TOKEN 有沒有值：安裝程式一律會產生它，沒裝橋接的人也有。
+      # 沒填時「用量明細」的通道狀態顯示「未啟用」；填了 1 卻連不上，才會顯示「不通」。
+      BRIDGE_CONFIGURED: ${BRIDGE_CONFIGURED:-}
     volumes:
-      # 金鑰管理頁要對出「.env 的哪一把金鑰掛在哪個模型」，而閘道的 /model/info
+      # 「金鑰與模型」頁要對出「.env 的哪一把金鑰掛在哪個模型」，而閘道的 /model/info
       # 刻意不外露 api_key，只能從設定檔取環境變數「名稱」（不是值）。
       # 掛的是閘道讀的同一份檔案，不是副本——副本會漂移。
       - ./litellm-config.yaml:/app/litellm-config.yaml:ro
-      # 「新增上游金鑰」的待套用佇列（2026-09-07）。
+      # 新增供應商金鑰與換模型的待套用佇列（2026-09-07）。
       #
       # **儀表板只能寫這一個目錄，其餘什麼都碰不到。** 它不掛 .env、
       # 不掛 docker socket——把 docker socket 掛進一個對外的網頁應用，

@@ -10,7 +10,7 @@
     1. 還沒有 .env：問管理員帳號、密碼、一把 AI 金鑰（可跳過），產生 .env（亂數祕密自動產生）。
     2. 已經有 .env：不覆蓋。互動時給選單（補欄位、新增或移除 AI 金鑰、改帳號或密碼、改埠、換網段），
        非互動時只補缺少的欄位，另外依 CS_ACTION 做指定的動作。
-    3. 把每把「供應商金鑰」的尾 4 碼寫進 spool/upstream-keys/_tails.json，儀表板的上手清單與金鑰管理頁靠它判斷
+    3. 把每把「供應商金鑰」的尾 4 碼寫進 spool/upstream-keys/_tails.json，儀表板的「開始使用」與「金鑰與模型」頁靠它判斷
        「金鑰有沒有填」（雲端主機版是 scripts/apply-upstream-key.py 寫的，本機模式沒有那支排程）。
        只收供應商金鑰；閘道主金鑰與訂閱橋接 token 不寫進去。
 
@@ -482,7 +482,7 @@ def read_example():
 LOCAL_SECTION_HEADER = [
     "",
     "# ── 本機安裝模式（由 docker-compose.setup.yml 的設定工具寫入）──",
-    "# COSTSCALE_MODE=local：儀表板知道自己裝在自己電腦上（金鑰管理頁的說明、上手清單的文字會跟著變）。",
+    "# COSTSCALE_MODE=local：儀表板知道自己裝在自己電腦上（「金鑰與模型」與「開始使用」的說明會跟著變）。",
     "# COMPOSE_PROFILES：讓 docker compose up -d 直接啟動儀表板與排程容器，不必再加 --profile。",
     "# DASH_PORT、GATEWAY_PORT、DB_PORT：這台電腦上的埠，被別的程式佔用時改這裡，再執行 docker compose up -d。",
     "# COSTSCALE_SUBNET、COSTSCALE_GATEWAY：Docker 網路的網段（建立 .env 時隨機挑的私有 /24）。撞到別的網路時，",
@@ -528,7 +528,11 @@ def fill_random_fields(env, report):
 def set_urls(env, ports, report, force):
     dash = "http://localhost:%d" % ports["DASH_PORT"]
     gw = "http://localhost:%d" % ports["GATEWAY_PORT"]
-    for k, v in (("AUTH_URL", dash), ("GATEWAY_PUBLIC_URL", gw)):
+    # 舊版寫進 .env 的欄位名是 GATEWAY_PUBLIC_URL：新欄位還沒有時，把舊值帶過來（沿用使用者改過的網址）
+    old_gw = env.get("GATEWAY_PUBLIC_URL")
+    if not env.has("PUBLIC_GATEWAY_URL") and old_gw and "example.com" not in old_gw:
+        env.set("PUBLIC_GATEWAY_URL", old_gw)
+    for k, v in (("AUTH_URL", dash), ("PUBLIC_GATEWAY_URL", gw)):
         cur = env.get(k)
         is_template = (not env.has(k)) or cur == "" or "example.com" in cur
         is_local = cur.startswith("http://localhost:") or cur.startswith("http://127.0.0.1:")
@@ -712,7 +716,7 @@ def action_add_key(env):
         say("")
         say("金鑰已寫進 .env。要讓閘道讀到，在專案資料夾執行：")
         say("  docker compose up -d")
-        say("約 30 秒後閘道重建完成。儀表板「金鑰管理」頁會出現這把金鑰的尾 4 碼，總覽的上手清單第 1 步會打勾。")
+        say("約 30 秒後閘道重建完成。儀表板「金鑰與模型」頁會出現這把金鑰的尾 4 碼，總覽的「開始使用」第 1 步會打勾。")
     else:
         say("沒有寫入任何金鑰，.env 沒有更動。")
     return env, env.changed

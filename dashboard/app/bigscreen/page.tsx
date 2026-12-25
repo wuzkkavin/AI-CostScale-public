@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { Orbitron } from "next/font/google";
+import localFont from "next/font/local";
 import { getBigScreenData } from "@/lib/bigscreen";
 import BigScreenClient from "./BigScreenClient";
-import SecurityBanner from "@/components/SecurityBanner";
+import SecurityStrip from "@/components/SecurityStrip";
 import { SKIN_CLASS, parseSkin, ASSET_SLOTS, type Assets } from "./skins";
 import "./bigscreen.css";
 
@@ -17,11 +17,17 @@ export const metadata = { title: "營運大屏 · AI CostScale" };
  * 登入保護由 proxy.ts 負責（它擋的是 /api 以外的所有路徑），這裡不必再檢查。
  * 刻意不做免登入的公開網址——那等於把各專案的花費公開出去。
  */
-const orbitron = Orbitron({
-  subsets: ["latin"],
-  weight: ["500", "700", "900"],
+const orbitron = localFont({
+  src: [
+    { path: "../fonts/orbitron/latin.woff2", weight: "500", style: "normal" },
+    { path: "../fonts/orbitron/latin.woff2", weight: "700", style: "normal" },
+    { path: "../fonts/orbitron/latin.woff2", weight: "900", style: "normal" },
+  ],
+  declarations: [{ prop: "unicode-range", value: "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD" }],
   variable: "--font-orbitron",
   display: "swap",
+  adjustFontFallback: false,
+  fallback: ["Orbitron Fallback"],
 });
 
 /**
@@ -60,7 +66,7 @@ export default async function BigScreenPage({ searchParams }: { searchParams: Pr
   return (
     <div className={`bs ${urlSkin ? SKIN_CLASS[urlSkin].join(" ") : ""} ${orbitron.variable}`}>
       {/* 大屏沒有頁首，安全警告（登入檢查已關閉等）改成貼在畫面最上緣的細條 */}
-      <SecurityBanner compact />
+      <SecurityStrip />
       {/* 把 next/font 產生的真實字型名稱傳下去給 ECharts。ECharts 量字寬用 canvas，
           看不懂 CSS 變數；傳 var(--font-orbitron) 的話它會用預設字型去量，
           實際畫出來的 Orbitron 比較寬，相鄰文字就疊在一起（2026-09-12 排行的金額）。 */}

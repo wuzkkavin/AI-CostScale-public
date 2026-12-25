@@ -130,6 +130,23 @@ model_list:
     model_info:
       pricing_type: payg
 
+  - model_name: gemini-nano-banana-3
+    litellm_params:
+      model: vertex_ai/gemini-nano-banana-3
+      vertex_project: os.environ/VERTEX_PROJECT
+      vertex_location: global
+    model_info:
+      pricing_type: payg
+
+  # ══ 文字（走 Vertex）══
+  - model_name: gemini-4-hydrogen
+    litellm_params:
+      model: vertex_ai/gemini-4-hydrogen
+      vertex_project: os.environ/VERTEX_PROJECT
+      vertex_location: global
+    model_info:
+      pricing_type: payg
+
   # 2026-09-21 移除 gemini-2.5-flash-image：Vertex 的模型清單上已經沒有這一支，
   # 留著會在呼叫時回 404。用上面的 gemini-3.1-flash-image 取代。
 
@@ -235,8 +252,10 @@ model_list:
   # 一眼就看得出是路由不存在，不是金鑰有問題。
   #
   # **要重新啟用：** 把 .env 的 ANTHROPIC_API_KEY／OPENAI_API_KEY 填成真金鑰，
-  # 再把下面每一行前面的 `# ` 拿掉，然後 `docker compose restart litellm`。
-  # .env 那兩個變數刻意保留（User 2026-08-24 裁決），它們是預留欄位。
+  # 再把下面每一行前面的 `# ` 拿掉，然後重建閘道（restart 不會重讀 .env，要用 up -d）：
+  #   雲端主機：docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile full up -d litellm
+  #   自己的電腦：docker compose up -d litellm
+  # .env 那兩個變數刻意保留，它們是預留欄位。
   #
   # - model_name: claude-sonnet-paid
   #   litellm_params:
@@ -278,7 +297,7 @@ model_list:
   # 隧道綁在那裡而不是 127.0.0.1，因為容器碰不到主機的 loopback。
   #
   # 只有個人自用的專案可以打這三個。付費產品不走訂閱——那等於轉賣訂閱，
-  # 會踩服務條款，帳號被停時連 User 自己的 CLI 都會一起死。
+  # 會踩服務條款，帳號被停時連使用者自己的 CLI 都會一起死。
   #
   # 命名用 sub- 前綴不是隨意的：金鑰白名單支援萬用比對，若叫 gemini-sub，
   # 則 `gemini-*` 會連訂閱一起放行，等於在沒有錯誤訊息的情況下把訂閱送出去。
@@ -474,14 +493,14 @@ model_list:
       pricing_type: subscription
 
 
-# 每月硬上限的歸零時區（2026-09-12，User 裁決「本月」改台北時間）。
+# 每月硬上限的歸零時區（設計決定「本月」改台北時間）。
 # 沒設時 LiteLLM 預設 UTC，budget_duration=1mo 會在台北每月 1 日 08:00 才歸零。
 litellm_settings:
   timezone: Asia/Taipei
 router_settings:
   # 刻意不設 fallbacks：跨供應商的降級順序一律由「呼叫端專案」決定。
   # 閘道若自作主張改打別的供應商，會違背專案端的設定意圖
-  # （例如專案已關閉 Vertex，閘道卻仍打過去）。2026-08-19 User 明確要求。
+  # （例如專案已關閉 Vertex，閘道卻仍打過去）。使用者明確要求。
   # 同一個 model_name 底下的多把金鑰輪替不受影響，那屬於同一供應商內的負載平衡。
   num_retries: 2
   cooldown_time: 30
@@ -492,7 +511,7 @@ router_settings:
 # 閘道用自己掛載的服務帳戶去打。
 #
 # 注意：專案端仍須保留自己的 GCP 憑證檔。@google/genai 在送出請求前一定會
-# 載入 ADC，載不到直接失敗，即使它最後不使用那個 token（2026-08-20 某個試穿專案實測）。
+# 載入 ADC，載不到直接失敗，即使它最後不使用那個 token（2026-08-20 實測）。
 # 只有改用純 REST 呼叫才真的不需要憑證。
 #
 # 注意：直通是原樣轉發，不套用虛擬金鑰的模型限制。模型白名單做在 nginx，

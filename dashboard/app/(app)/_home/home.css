@@ -1,0 +1,442 @@
+/* 「總覽」專用樣式，class 一律 home- 開頭。 */
+
+/* ── 共用文字 ─────────────────────── */
+.home-note,
+.home-legend,
+.home-head p {
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.home-note {
+  margin-top: 0.45rem;
+}
+.home-note strong {
+  color: var(--ink);
+}
+.home-legend {
+  margin-top: var(--space-xs);
+}
+:is(.home-note, .home-legend, .home-head p, .home-points, .home-invalid) a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+  white-space: nowrap;
+}
+.home-up {
+  color: var(--warn-text);
+}
+.home-down {
+  color: var(--c-free-text);
+}
+.home-bad {
+  color: var(--neg-text);
+}
+.home-quiet {
+  color: var(--ink-2);
+}
+.home-head {
+  margin-bottom: var(--space-sm);
+}
+.home-head p {
+  margin-top: 0.2rem;
+}
+.home-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-2xs) var(--space-sm);
+}
+.home-head-row > div {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.home-gap {
+  margin-top: var(--space-sm);
+}
+.home-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+}
+.home-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+}
+.home-figure {
+  flex: none;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.home-lines small,
+.home-rank-name small,
+.home-verdict small {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+/* ── 最上面的金額列 ───────────────── */
+.ledger-strip.home-strip {
+  margin-top: 0;
+  grid-template-columns: 1.7fr 1fr 1.05fr 1.05fr;
+}
+.home-strip .ledger-cell {
+  min-width: 0;
+}
+.home-label {
+  margin-bottom: 0.6rem;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.4;
+}
+.home-label span {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.home-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-xs);
+}
+.home-twd {
+  font-size: var(--text-md);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.home-compare {
+  margin-top: 0.5rem;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+/* ── 走勢圖：文字是網頁文字，不跟著圖縮放 ── */
+.home-chart {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.5rem 0.75rem;
+  margin: 0;
+  padding-top: 0.5rem;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.home-chart-y {
+  position: relative;
+  min-width: 4.4rem;
+}
+.home-chart-y span {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+.home-chart-plot {
+  position: relative;
+  height: 13rem;
+  min-width: 0;
+}
+.home-chart-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.home-chart-plot line,
+.home-line {
+  vector-effect: non-scaling-stroke;
+}
+.home-grid {
+  stroke: var(--rule-soft);
+}
+.home-axis {
+  stroke: var(--rule);
+}
+.home-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.home-hit {
+  fill: transparent;
+}
+.home-hit:hover {
+  fill: var(--rule-soft);
+}
+.home-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border: 2px solid var(--paper-2);
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
+}
+.home-chart-x {
+  position: relative;
+  grid-column: 2;
+  height: 1.4em;
+}
+.home-chart-x span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.home-chart-x [data-at="start"] {
+  transform: none;
+}
+.home-chart-x [data-at="end"] {
+  transform: translateX(-100%);
+}
+
+/* ── 軟體排行、模型、來源清單 ─────── */
+.home-rank,
+.home-mix,
+.home-lines,
+.home-quota {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-rank li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 6.5rem;
+  gap: 0.3rem var(--space-sm);
+  align-items: baseline;
+  padding: 0.55rem 0;
+}
+.home-rank + details,
+.home-rank + :not(ol) {
+  margin-top: var(--space-xs);
+}
+.home-rank-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.home-rank-tokens {
+  text-align: right;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.home-rank-tokens small {
+  display: block;
+  font-size: var(--text-sm);
+}
+.home-rank-amt {
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.home-rank .rankbar {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.home-rank .rankbar i {
+  background: var(--accent);
+}
+.home-muted .home-rank-name,
+.home-muted .home-rank-amt {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.home-rank .home-muted .rankbar i {
+  background: var(--muted);
+}
+.home-mix {
+  margin-top: var(--space-xs);
+}
+.home-mix li,
+.home-lines li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--rule-soft);
+  font-size: var(--text-sm);
+}
+.home-lines li {
+  justify-content: space-between;
+}
+.home-mix li:last-child,
+.home-lines li:last-child {
+  border-bottom: none;
+}
+.home-mix-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.home-mix .home-figure {
+  min-width: 4.8rem;
+}
+.home-mix-pct {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 表格 ─────────────────────────── */
+table.ledger.home-table :is(td, th) {
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  letter-spacing: 0;
+  text-transform: none;
+}
+table.ledger.home-table th {
+  color: var(--ink-2);
+}
+table.ledger.home-table td {
+  padding-block: 0.6rem;
+  line-height: 1.5;
+}
+table.ledger.home-table td small {
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  font-weight: 400;
+}
+table.ledger.home-table .home-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+table.ledger.home-table td.home-num {
+  white-space: nowrap;
+}
+.home-verdict {
+  margin-bottom: var(--space-sm);
+  font-size: var(--text-md);
+}
+.home-verdict strong {
+  white-space: nowrap;
+}
+/* 幣別符號緊貼數字，和其他頁的金額寫法一致。 */
+.home-hero .hero-figure .unit {
+  margin-right: 0.04em;
+}
+.home-verdict small {
+  margin-top: 0.2rem;
+  font-size: var(--text-sm);
+}
+.home-unknown {
+  margin-top: var(--space-sm);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+.home-points {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: var(--space-xs) 0 0;
+  padding-left: 1.2rem;
+  max-width: 76ch;
+  font-size: var(--text-sm);
+  line-height: 1.7;
+  color: var(--ink-2);
+}
+
+/* ── 訂閱額度 ─────────────────────── */
+.home-quota {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: var(--space-sm) var(--space-md);
+}
+.home-quota h3 {
+  margin-bottom: 0.4rem;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.home-quota h3 span {
+  display: block;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.home-quota-old {
+  margin-top: var(--space-sm);
+}
+.home-quota-old .home-lines li {
+  flex-wrap: wrap;
+}
+
+@media (min-width: 701px) and (max-width: 1100px) {
+  .ledger-strip.home-strip {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .home-strip .ledger-cell:first-child {
+    grid-column: 1 / -1;
+  }
+  .home-strip .ledger-cell + .ledger-cell {
+    border-left: none;
+    border-top: 1px solid var(--rule-soft);
+    padding: var(--space-sm) var(--space-sm) var(--space-sm) 0;
+  }
+}
+
+@media (max-width: 700px) {
+  .ledger-strip.home-strip {
+    grid-template-columns: 1fr;
+  }
+  .home-strip .ledger-cell {
+    padding-block: var(--space-sm);
+  }
+  .home-chart-plot {
+    height: 11rem;
+  }
+  .home-rank li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .home-rank-tokens {
+    grid-area: 2 / 1;
+    text-align: left;
+  }
+  .home-rank-amt {
+    grid-area: 1 / 2;
+  }
+
+  /* 表格改成一列一張卡 */
+  table.ledger.home-cards,
+  .home-cards :is(tbody, tr, td) {
+    display: block;
+  }
+  .home-cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .home-cards tr {
+    padding: var(--space-xs) 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .home-cards tr:last-child {
+    border-bottom: none;
+  }
+  table.ledger.home-cards td {
+    padding: 0.25rem 0;
+    border: none;
+  }
+  table.ledger.home-cards td.home-num {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    white-space: normal;
+  }
+  .home-cards td[data-label]::before {
+    content: attr(data-label);
+    color: var(--ink-2);
+    font-weight: 400;
+    text-align: left;
+  }
+}

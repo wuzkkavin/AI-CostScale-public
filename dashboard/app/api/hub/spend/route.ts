@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSpendByProject, getFxRate } from "@/lib/db";
+import { isLoadFailed } from "@/lib/load-state";
 import { monthRange } from "@/lib/format";
 import { taipeiDay } from "@/lib/range";
 import { tokenUnset } from "@/lib/secret-check";
+import { safeTokenEqual } from "@/lib/token-compare";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +18,9 @@ export const dynamic = "force-dynamic";
  * 刻意設計成**由 App Hub 的 Functions 在伺服器端呼叫**，不是瀏覽器直接打：
  * 這樣 token 不會出現在前端，也就不需要開 CORS。
  * 所以這裡沒有任何 Access-Control-Allow-Origin 標頭，那是故意的。
+ *
+ * 讀不到時：花費讀不到回 503，看板的呼叫端本來就把非 200 當成「這次沒有花費資料」；
+ * 只有匯率讀不到時照回 200（美元與帳單金額都是對的），但 fx.stale 會是 true，並多一個 unread 欄位。
  */
 export async function GET(request: NextRequest) {
   const expected = process.env.HUB_API_TOKEN ?? "";
@@ -28,14 +33,7 @@ export async function GET(request: NextRequest) {
 
   const auth = request.headers.get("authorization") ?? "";
   const got = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-  // 長度不同直接判失敗，長度相同才逐字比較，避免用比較耗時洩漏長度以外的資訊。
-  let ok = got.length === expected.length;
-  if (ok) {
-    let diff = 0;
-    for (let i = 0; i < expected.length; i++) diff |= got.charCodeAt(i) ^ expected.charCodeAt(i);
-    ok = diff === 0;
-  }
-  if (!ok) {
+  if (!safeTokenEqual(got, expected)) {
     return NextResponse.json({ error: "token 不正確" }, { status: 401 });
   }
 
@@ -47,10 +45,15 @@ export async function GET(request: NextRequest) {
     new Date(range.to),
     fxRate.rate
   );
+  if (isLoadFailed(projects)) {
+    return NextResponse.json({ error: "暫時讀不到花費資料，請稍後再試" }, { status: 503 });
+  }
+  const fxUnread = isLoadFailed(fxRate);
 
   return NextResponse.json({
     month: taipeiDay(new Date(range.from)).slice(0, 7),
-    fx: { rate: fxRate.rate, source: fxRate.source, day: fxRate.day, stale: fxRate.stale },
+    fx: { rate: fxRate.rate, source: fxRate.source, day: fxRate.day, stale: fxRate.stale || fxUnread },
+    ...(fxUnread ? { unread: ["匯率"] } : {}),
     // 這段是給讀這份 JSON 的人看的，不要拿掉。
     // 兩個數字重疊在「經閘道打 Google」那一段，相加會重複計算。
     caution:

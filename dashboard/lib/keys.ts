@@ -1,6 +1,8 @@
 import { listQuotaPools, type QuotaPoolStatus } from "@/lib/db";
+import { badStatus, connectFailure } from "@/lib/connect-problem";
+import { isLoadFailed, markLoadFailed } from "@/lib/load-state";
 /**
- * 上游金鑰盤點（D-1 金鑰管理頁的資料來源）。
+ * 上游金鑰盤點（「金鑰與模型」頁的資料來源）。
  *
  * 為什麼要用「解析 litellm-config.yaml ＋ 現場問閘道」兩邊對照，
  * 而不是任何一邊單獨來源：
@@ -24,8 +26,9 @@ import { listQuotaPools, type QuotaPoolStatus } from "@/lib/db";
 
 import { readFile } from "node:fs/promises";
 import { parse as parseYaml } from "yaml";
+import { parseDisabledModels, type DisabledModel } from "@/lib/keys-disabled";
 import { getPool } from "@/lib/db";
-import { PLACEHOLDER_KEY_TAIL, skippedPlaceholderIndexes } from "@/lib/placeholder-pool";
+import { isPlaceholderTail, skippedPlaceholderIndexes } from "@/lib/placeholder-pool";
 
 const CONFIG_CANDIDATES = [
   process.env.LITELLM_CONFIG_PATH,
@@ -35,7 +38,7 @@ const CONFIG_CANDIDATES = [
 
 const LITELLM_URL = process.env.LITELLM_BASE_URL || "http://litellm:4000";
 
-/** 主機端寫的尾碼表。讀不到就當成沒有，不要讓整頁掛掉。 */
+/** 主機端寫的尾碼表。讀不到不讓整頁掛掉，但要標記：少了它，連哪些欄位還沒填都分不出來。 */
 const TAILS_PATH = process.env.UPSTREAM_KEY_SPOOL
   ? `${process.env.UPSTREAM_KEY_SPOOL}/_tails.json`
   : "/app/spool/upstream-keys/_tails.json";
@@ -44,9 +47,10 @@ async function readTails(): Promise<Record<string, string>> {
   try {
     const raw = await readFile(TAILS_PATH, "utf8");
     const d = JSON.parse(raw) as { tails?: Record<string, string> };
-    return d.tails ?? {};
-  } catch {
-    return {};
+    return d.tails ?? markLoadFailed({});
+  } catch (err) {
+    console.warn("[keys] 讀不到金鑰結尾對照表:", err instanceof Error ? err.message : err);
+    return markLoadFailed({});
   }
 }
 
@@ -74,6 +78,13 @@ export type KeyDeployment = {
   effOutputPerMTok: number | null;
   /** 計價型態。訂閱通道本來就不按 token 計費，單價 0 是正常的，不該標成警告。 */
   pricing: PricingType;
+  /** 模型用途（chat、image_generation…）。設定檔沒寫就用閘道認得的，都沒有是 null。 */
+  mode?: string | null;
+  /**
+   * 這個名稱在設定檔與閘道的筆數一樣，deploymentId 才確定是這一把金鑰。
+   * 不一樣時第 N 筆對第 N 筆會錯位，不能拿來下結論。
+   */
+  certain?: boolean;
 };
 
 export type DeploymentUsage = {
@@ -107,9 +118,8 @@ export type UpstreamKeyRow = {
    * 金鑰值的**尾 4 碼**。null＝拿不到。
    *
    * 為什麼要有：儀表板刻意沒有掛 `.env`，所以只知道變數名。
-   * 但要去供應商後台停用一把，人認的是尾碼不是變數名——
-   * User 2026-09-07 的原話：「每一組金鑰都沒有出現尾碼，也不知道哪支是哪支，
-   * 他說失敗我也沒辦法知道要換哪支」。
+   * 但要去供應商後台停用一把，人認的是尾碼不是變數名。
+   * 沒有尾碼的話，某一把失敗時沒辦法知道要換哪一把。
    *
    * 來源是主機端 apply-upstream-key.py 每分鐘寫的 `_tails.json`（只有尾 4 碼）。
    * 完整金鑰值仍然一個位元組都不會到瀏覽器。
@@ -126,7 +136,13 @@ export type KeyInventory = {
   /** yaml 讀不到、或閘道問不到時的原因。兩者都各自降級，不整頁爆掉。 */
   configError: string | null;
   gatewayError: string | null;
+  /** 用量查詢失敗。這時每把金鑰的 usage 都是 0，不能當成沒用過。 */
+  usageFailed: boolean;
+  /** 金鑰結尾讀不到。這時 tail 全是 null，也分不出哪些欄位還沒填。 */
+  tailsFailed: boolean;
   keys: UpstreamKeyRow[];
+  /** 在畫面上停用的模型。設定還留在檔案裡，可以再啟用。 */
+  disabledModels: DisabledModel[];
   /** yaml 寫了但閘道沒載入的部署數。>0 代表設定檔與線上不一致，要當成警訊。 */
   unloaded: number;
   totalDeployments: number;
@@ -144,13 +160,20 @@ type ConfigEntry = {
   /** 設定檔自訂的單價，每百萬 token 美元。null＝沒設，用 LiteLLM 內建價目。 */
   inputPerMTok: number | null;
   outputPerMTok: number | null;
-  /** Vertex 部署記帳的 GCP 專案。不是 Vertex 就是 null。 */
+  /** Vertex 部署記帳的 GCP 專案。不是 Vertex 就是 null；寫了要讀環境變數、但那個變數沒有值時是空字串。 */
   vertexProject: string | null;
   apiBase: string | null;
+  mode: string | null;
 };
 
 function pricingOf(v: unknown): PricingType {
   return v === "free" || v === "payg" || v === "subscription" ? v : "unknown";
+}
+
+/** 設定檔寫的是 os.environ/名稱，要換成那個變數的值，畫面才不會出現變數的寫法。 */
+function vertexProjectOf(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  return v.startsWith("os.environ/") ? (process.env[v.slice("os.environ/".length)] ?? "").trim() : v;
 }
 
 /** 從 litellm_params.model 的前綴判供應商。前綴就是 LiteLLM 自己的分類法。 */
@@ -168,19 +191,21 @@ export function providerOfModel(backendModel: string, apiBase?: string): string 
   return m.split("/")[0] || "其他";
 }
 
-async function readConfig(): Promise<{ entries: ConfigEntry[]; error: string | null }> {
+/** error 會顯示在畫面上，只寫白話；檔案路徑與原始錯誤寫進伺服器紀錄。 */
+async function readConfig(): Promise<{ entries: ConfigEntry[]; disabled: DisabledModel[]; error: string | null }> {
   const tried: string[] = [];
   for (const path of CONFIG_CANDIDATES) {
     let text: string;
     try {
       text = await readFile(path, "utf8");
-    } catch {
-      tried.push(path);
+    } catch (err) {
+      tried.push(`${path}（${(err as NodeJS.ErrnoException)?.code ?? String(err)}）`);
       continue;
     }
     try {
-      const doc = parseYaml(text) as { model_list?: unknown[] };
-      const list = Array.isArray(doc?.model_list) ? doc.model_list : [];
+      const doc = parseYaml(text) as { model_list?: unknown[] } | null;
+      if (typeof doc !== "object" || doc === null) throw new Error("檔案是空的，或內容不是設定");
+      const list = Array.isArray(doc.model_list) ? doc.model_list : [];
       const entries: ConfigEntry[] = [];
       for (const raw of list) {
         const o = raw as Record<string, unknown>;
@@ -204,16 +229,37 @@ async function readConfig(): Promise<{ entries: ConfigEntry[]; error: string | n
           isWildcard: modelName.includes("*") || backendModel.includes("*"),
           inputPerMTok: perM(info.input_cost_per_token ?? params.input_cost_per_token),
           outputPerMTok: perM(info.output_cost_per_token ?? params.output_cost_per_token),
-          vertexProject: typeof params.vertex_project === "string" ? params.vertex_project : null,
+          vertexProject: vertexProjectOf(params.vertex_project),
           apiBase: typeof params.api_base === "string" ? params.api_base : null,
+          mode: typeof info.mode === "string" ? info.mode : null,
         });
       }
-      return { entries, error: null };
+      return { entries, disabled: parseDisabledModels(text), error: null };
     } catch (err) {
-      return { entries: [], error: `${path} 解析失敗：${err instanceof Error ? err.message : String(err)}` };
+      console.warn(`[keys] ${path} 解析失敗:`, err instanceof Error ? err.message : err);
+      return { entries: [], disabled: [], error: "閘道的設定檔內容有錯，讀不出來。" };
     }
   }
-  return { entries: [], error: `找不到 litellm-config.yaml（試過 ${tried.join("、")}）` };
+  console.warn(`[keys] 讀不到 litellm-config.yaml，試過 ${tried.join("、")}`);
+  return { entries: [], disabled: [], error: "儀表板打不開閘道的設定檔。" };
+}
+
+/** 設定檔裡某個模型名稱目前打的後端模型（含萬用部署），以及它是不是停用中。新增金鑰時用。 */
+export async function getGroupBackends(
+  modelName: string
+): Promise<{ backends: string[]; disabled: boolean; error: string | null }> {
+  const { entries, disabled, error } = await readConfig();
+  return {
+    backends: entries.filter((e) => e.modelName === modelName).map((e) => e.backendModel),
+    disabled: disabled.some((d) => d.modelName === modelName),
+    error,
+  };
+}
+
+/** 在畫面上停用的模型名稱。讀不到設定檔回 null，不能當成一個都沒有。 */
+export async function listDisabledModelNames(): Promise<string[] | null> {
+  const { disabled, error } = await readConfig();
+  return error ? null : disabled.map((d) => d.modelName);
 }
 
 /**
@@ -223,18 +269,20 @@ async function readConfig(): Promise<{ entries: ConfigEntry[]; error: string | n
  * 每頁都會跑的橫幅裡。萬用部署（gemini-*）不算具體型號，直接濾掉。
  */
 export async function listConfigDeployments(): Promise<
-  { modelName: string; backendModel: string; envName: string | null }[]
+  { modelName: string; backendModel: string; envName: string | null; pricing: PricingType }[]
 > {
   const { entries } = await readConfig();
   return entries
     .filter((e) => !e.isWildcard && e.backendModel)
-    .map((e) => ({ modelName: e.modelName, backendModel: e.backendModel, envName: e.envName }));
+    .map((e) => ({ modelName: e.modelName, backendModel: e.backendModel, envName: e.envName, pricing: e.pricing }));
 }
 
 export type ConfigCatalogEntry = {
   modelName: string;
   backendModel: string;
   envName: string | null;
+  /** 有對應的金鑰欄位，但還沒填。 */
+  unfilled: boolean;
   pricing: PricingType;
   isWildcard: boolean;
   vertexProject: string | null;
@@ -246,7 +294,7 @@ export type ConfigCatalogEntry = {
  * 同 listConfigDeployments：不問閘道、不查資料庫。
  */
 export async function listConfigCatalog(): Promise<{ entries: ConfigCatalogEntry[]; error: string | null }> {
-  const { entries, error } = await readConfig();
+  const [{ entries, error }, tails] = await Promise.all([readConfig(), readTails()]);
   return {
     entries: entries
       .filter((e) => e.backendModel)
@@ -254,6 +302,7 @@ export async function listConfigCatalog(): Promise<{ entries: ConfigCatalogEntry
         modelName: e.modelName,
         backendModel: e.backendModel,
         envName: e.envName,
+        unfilled: e.envName !== null && isPlaceholderTail(tails[e.envName]),
         pricing: e.pricing,
         isWildcard: e.isWildcard,
         vertexProject: e.vertexProject,
@@ -261,6 +310,34 @@ export async function listConfigCatalog(): Promise<{ entries: ConfigCatalogEntry
       })),
     error,
   };
+}
+
+/** keyCount 只算真的有填的金鑰，0 代表那個模型的欄位都還沒填。 */
+export type QuotaCandidate = { modelName: string; provider: string; keyCount: number; free: boolean };
+
+/**
+ * 可以建立免費額度項目的模型：用供應商金鑰的才算，訂閱、Vertex 憑證與萬用規則都不算。
+ * 標成免費額度的排前面。
+ */
+export async function listQuotaCandidates(): Promise<{ items: QuotaCandidate[]; error: string | null }> {
+  const { entries, error } = await listConfigCatalog();
+  const byName = new Map<string, QuotaCandidate & { envs: Set<string> }>();
+  for (const e of entries) {
+    const provider = providerOfModel(e.backendModel, e.apiBase ?? undefined);
+    if (!e.envName || e.isWildcard || provider === "訂閱橋接") continue;
+    const cur = byName.get(e.modelName) ?? { modelName: e.modelName, provider, keyCount: 0, free: false, envs: new Set() };
+    if (!e.unfilled) cur.envs.add(e.envName);
+    cur.free ||= e.pricing === "free";
+    byName.set(e.modelName, cur);
+  }
+  const items = [...byName.values()].map((c) => ({
+    modelName: c.modelName,
+    provider: c.provider,
+    keyCount: c.envs.size,
+    free: c.free,
+  }));
+  items.sort((a, b) => Number(b.free) - Number(a.free) || a.modelName.localeCompare(b.modelName));
+  return { items, error };
 }
 
 // ── 閘道現場 ─────────────────────────────────────────────────────────
@@ -275,13 +352,14 @@ export type LiveDeployment = {
    *
    * 這是 LiteLLM 解析後的結果：設定檔有自訂就是自訂的，沒有就是它內建價目表查到的。
    * 兩者都沒有時是 0——而 0 代表「這支模型的花費會被記成 0」，那是最危險的狀態，
-   * 因為畫面看起來完全正常（User 2026-09-21：「不填價格，他也會自動計算嗎？
+   * 因為畫面看起來完全正常（使用者回饋：「不填價格，他也會自動計算嗎？
    * 因為你一片空白，我也沒看到現在模型的價格顯示在哪裡」）。
    */
   effInputPerMTok: number;
   effOutputPerMTok: number;
   /** 快取命中輸入 token 的單價（每百萬）。閘道沒給就是 null。換模型試算用。 */
   cacheReadPerMTok: number | null;
+  mode: string | null;
 };
 
 export async function readGateway(): Promise<{ live: LiveDeployment[]; error: string | null }> {
@@ -293,7 +371,7 @@ export async function readGateway(): Promise<{ live: LiveDeployment[]; error: st
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
     });
-    if (!r.ok) return { live: [], error: `閘道回 HTTP ${r.status}` };
+    if (!r.ok) return { live: [], error: `閘道${badStatus(r.status)}。` };
     const j = (await r.json()) as { data?: unknown[] };
     const items = Array.isArray(j.data) ? j.data : [];
     const live: LiveDeployment[] = [];
@@ -318,11 +396,12 @@ export async function readGateway(): Promise<{ live: LiveDeployment[]; error: st
         cacheReadPerMTok: Number.isFinite(Number(info.cache_read_input_token_cost)) && info.cache_read_input_token_cost != null
           ? perM(info.cache_read_input_token_cost)
           : null,
+        mode: typeof info.mode === "string" ? info.mode : null,
       });
     }
     return { live, error: null };
   } catch (err) {
-    return { live: [], error: err instanceof Error ? err.message : String(err) };
+    return { live: [], error: connectFailure("閘道", "keys gateway", err) };
   }
 }
 
@@ -331,6 +410,8 @@ export async function readGateway(): Promise<{ live: LiveDeployment[]; error: st
 /**
  * 每個部署的用量。日界線與 listQuotaPools 用同一個算式（台北當日），
  * 不要另外發明一套，否則同一頁上兩個「今日」會對不起來。
+ *
+ * 查詢失敗時回空的並登記失敗，呼叫端要先用 isLoadFailed 檢查：查不到不等於沒用過。
  */
 export async function getUsageByDeployment(): Promise<Map<string, DeploymentUsage>> {
   const out = new Map<string, DeploymentUsage>();
@@ -347,8 +428,8 @@ export async function getUsageByDeployment(): Promise<Map<string, DeploymentUsag
               COALESCE(SUM(spend)        FILTER (WHERE "startTime" >= ${DAY0}), 0)::float8 AS today_spend,
               COUNT(*)::int                                                                AS total_calls,
               COUNT(*) FILTER (WHERE status = 'failure')::int                              AS total_failures,
-              MAX("startTime") FILTER (WHERE status = 'success')                           AS last_success,
-              MAX("startTime") FILTER (WHERE status = 'failure')                           AS last_failure
+              (MAX("startTime") FILTER (WHERE status = 'success') AT TIME ZONE 'UTC')      AS last_success,
+              (MAX("startTime") FILTER (WHERE status = 'failure') AT TIME ZONE 'UTC')      AS last_failure
          FROM "LiteLLM_SpendLogs"
         WHERE model_id IS NOT NULL AND model_id <> ''
         GROUP BY model_id`
@@ -366,6 +447,7 @@ export async function getUsageByDeployment(): Promise<Map<string, DeploymentUsag
     }
   } catch (err) {
     console.warn("[keys] getUsageByDeployment failed:", err instanceof Error ? err.message : err);
+    markLoadFailed(out);
   }
   return out;
 }
@@ -399,7 +481,7 @@ function globMatches(pattern: string, value: string): boolean {
 
 export async function getKeyInventory(): Promise<KeyInventory> {
   const checkedAt = new Date();
-  const [{ entries, error: configError }, { live, error: gatewayError }, usage, tails] = await Promise.all([
+  const [{ entries, disabled, error: configError }, { live, error: gatewayError }, usage, tails] = await Promise.all([
     readConfig(),
     readGateway(),
     getUsageByDeployment(),
@@ -408,7 +490,7 @@ export async function getKeyInventory(): Promise<KeyInventory> {
   // 閘道啟動時（scripts/litellm-entry.py）已把「金鑰是佔位值、同組還有真金鑰」的部署拿掉，
   // 這裡用同一條規則預先算出來，對照第 N 筆時跳過它們，不然後面的部署會對錯位。
   // 尾碼表查不到的金鑰一律不跳過（查不到就不假設）。
-  const skipped = skippedPlaceholderIndexes(entries, (env) => tails[env] === PLACEHOLDER_KEY_TAIL);
+  const skipped = skippedPlaceholderIndexes(entries, (env) => isPlaceholderTail(tails[env]));
 
   // 同名 model_name 底下的線上部署，維持閘道回傳的順序。
   const liveByName = new Map<string, LiveDeployment[]>();
@@ -418,6 +500,11 @@ export async function getKeyInventory(): Promise<KeyInventory> {
     liveByName.set(d.modelName, arr);
   }
   const claimed = new Set<string>();
+  // 閘道「應該」載入幾筆。刻意不載入的不能算進來，不然只填一部分金鑰的那一組永遠對不上。
+  const configCount = new Map<string, number>();
+  for (const [i, e] of entries.entries()) {
+    if (!skipped.has(i)) configCount.set(e.modelName, (configCount.get(e.modelName) ?? 0) + 1);
+  }
 
   // 第一輪：非萬用字元的設定，依 yaml 順序對到閘道同名部署的第 N 筆。
   const cursor = new Map<string, number>();
@@ -464,7 +551,7 @@ export async function getKeyInventory(): Promise<KeyInventory> {
   resolved.forEach((r, idx) => {
     const e = r.entry;
     if (!e.envName) return; // Vertex 走服務帳戶，另外處理
-    const apiBase = live.find((d) => d.id === r.id)?.apiBase ?? "";
+    const apiBase = live.find((d) => d.id === r.id)?.apiBase || e.apiBase || "";
     const provider = providerOfModel(e.backendModel, apiBase);
     const kind: CredentialKind = provider === "訂閱橋接" ? "bridge" : "provider";
     const cur =
@@ -490,6 +577,8 @@ export async function getKeyInventory(): Promise<KeyInventory> {
         effInputPerMTok: lv2?.effInputPerMTok ?? null,
         effOutputPerMTok: lv2?.effOutputPerMTok ?? null,
         pricing: e.pricing,
+        mode: e.mode ?? lv2?.mode ?? null,
+        certain: liveByName.get(e.modelName)?.length === configCount.get(e.modelName),
       });
       if (r.id) cur.ids.add(r.id);
       else if (!r.notLoadedByDesign) unloaded += 1;
@@ -499,11 +588,11 @@ export async function getKeyInventory(): Promise<KeyInventory> {
     byEnv.set(e.envName, cur);
   });
 
-  // 每個「池」（同一個 model_name 下的多把金鑰）算出第幾把。
+  // 每個「池」（同一個 model_name 下的多把金鑰）算出第幾把。還沒填的欄位不算一把。
   const poolOf = new Map<string, { size: number; slot: number }>();
   const groupCounter = new Map<string, number>();
   for (const e of entries) {
-    if (!e.envName || e.isWildcard) continue;
+    if (!e.envName || e.isWildcard || isPlaceholderTail(tails[e.envName])) continue;
     const n = (groupCounter.get(e.modelName) ?? 0) + 1;
     groupCounter.set(e.modelName, n);
     if (!poolOf.has(e.envName)) poolOf.set(e.envName, { size: 0, slot: n });
@@ -535,7 +624,7 @@ export async function getKeyInventory(): Promise<KeyInventory> {
   // `gemini-*` 這條萬用規則展開成 LiteLLM 自己知道的每一支 Vertex 型號
   // （model_name 直接等於後端名，例如 vertex_ai/gemini-2.0-flash），
   // 那些不是我們設定的部署，而且多半是這個 GCP 專案根本沒開通的型號。
-  // 不濾的話，金鑰頁會把它們全部標成「供應商已無」——User 看到的是
+  // 不濾的話，金鑰頁會把它們全部標成「供應商已無」——使用者看到的是
   // 「19 個要處理」，其中只有 0 個真的要處理。會跳警示的東西一旦混進雜訊，
   // 人就會開始整片略過，那比沒有警示更糟。
   //
@@ -582,7 +671,10 @@ export async function getKeyInventory(): Promise<KeyInventory> {
     ok: !configError,
     configError,
     gatewayError,
+    usageFailed: isLoadFailed(usage),
+    tailsFailed: isLoadFailed(tails),
     keys,
+    disabledModels: disabled,
     unloaded,
     totalDeployments: live.length,
     checkedAt,
@@ -592,20 +684,23 @@ export async function getKeyInventory(): Promise<KeyInventory> {
 /**
  * 免費額度的把數跟著閘道設定走（2026-09-12）。
  *
- * User：「免費額度應該是會隨著金鑰變動，而不是固定的」。quota_pools.key_count 是手填的，
+ * 使用者回饋：「免費額度應該是會隨著金鑰變動，而不是固定的」。quota_pools.key_count 是手填的，
  * 9/7 新增第 6、7 把之後沒有人去改，整池上限一直少算兩把（150 次，實際是 210 次）。
  * 這裡用金鑰盤點數「設定檔裡有幾把上游金鑰掛在這個模型組」覆寫手填值；
- * 新增或移除金鑰之後，上限自動跟著變。設定檔讀不到才退回手填值，並標成 manual 讓畫面講出來。
+ * 新增或移除金鑰之後，上限自動跟著變。設定檔讀不到、或裡面沒有這個模型，才退回手填值並標成 manual 讓畫面講出來。
+ *
+ * 還沒填的欄位不算一把。一把都沒填時把數是 0、沒有合計上限，畫面要說「還沒填金鑰」，不是剩 0 次。
  */
 export function applyActualKeyCounts(pools: QuotaPoolStatus[], inv: KeyInventory | null): QuotaPoolStatus[] {
   const ok = !!inv && !inv.configError;
-  return pools.map((p) => {
-    const n = ok
-      ? inv!.keys.filter((k) => k.kind === "provider" && k.deployments.some((d) => d.modelName === p.model_name)).length
-      : 0;
-    if (!ok || n === 0) return { ...p, keyCountSource: "manual" as const };
-    const poolLimitRpd = p.limit_rpd == null ? null : p.limit_rpd * n;
-    const poolLimitTpd = p.limit_tpd == null ? null : p.limit_tpd * n;
+  const out = pools.map((p) => {
+    const slots = ok
+      ? inv!.keys.filter((k) => k.kind === "provider" && k.deployments.some((d) => d.modelName === p.model_name))
+      : [];
+    if (slots.length === 0) return { ...p, keyCountSource: "manual" as const };
+    const n = slots.filter((k) => !isPlaceholderTail(k.tail)).length;
+    const poolLimitRpd = p.limit_rpd == null || n === 0 ? null : p.limit_rpd * n;
+    const poolLimitTpd = p.limit_tpd == null || n === 0 ? null : p.limit_tpd * n;
     return {
       ...p,
       key_count: n,
@@ -616,6 +711,7 @@ export function applyActualKeyCounts(pools: QuotaPoolStatus[], inv: KeyInventory
       pctTokens: poolLimitTpd ? (p.usedTokens / poolLimitTpd) * 100 : null,
     };
   });
+  return isLoadFailed(pools) ? markLoadFailed(out) : out;
 }
 
 /** listQuotaPools 加上「把數跟著閘道設定走」。總覽頁、免費額度 API 用這支。 */

@@ -5,6 +5,10 @@ import path from "node:path";
 import { requireSession } from "@/lib/auth-guard";
 import { kindOfDeployment } from "@/lib/model-kind";
 import { isLocalMode, LOCAL_KEY_NOTICE, LOCAL_KEY_STEPS } from "@/lib/mode";
+import { getGroupBackends } from "@/lib/keys";
+import { providerMismatch } from "@/lib/apps-upstream";
+import { parsePricePair } from "@/lib/apps-price";
+import { readJsonObject } from "@/lib/api-input";
 
 export const dynamic = "force-dynamic";
 
@@ -81,7 +85,7 @@ const PROVIDERS: Record<
  * `HTTP 400 · "API key not valid. Please pass a valid API key."`，
  * 不是 401 也不是 403。只看狀態碼的話會回「這不一定是金鑰的問題，稍後再試」——
  * 把「你貼錯金鑰」說成「上游可能有事」，人就會去查錯的方向。
- * （這正是某個付費專案把首字逾時標成「閘道不通」的同一種錯，第八十四節。）
+ * （別把首字逾時標成「閘道不通」。）
  */
 const KEY_INVALID = /api[_ ]?key not valid|invalid[_ ]api[_ ]key|api_key_invalid|incorrect api key|invalid x-api-key|no auth credentials/i;
 
@@ -95,11 +99,11 @@ async function probe(url: string, init: RequestInit): Promise<{ ok: boolean; det
     }
     return {
       ok: false,
-      detail: `上游回 HTTP ${res.status}，這不一定是金鑰的問題，稍後再試一次`,
+      detail: `供應商回應 HTTP ${res.status}，這不一定是金鑰的問題，稍後再試一次`,
     };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    return { ok: false, detail: `連不到上游：${msg.slice(0, 80)}——這不是金鑰的問題` };
+    return { ok: false, detail: `連不到供應商：${msg.slice(0, 80)}。這不是金鑰的問題` };
   }
 }
 
@@ -134,7 +138,7 @@ const LIST_MODELS: Record<string, { url: string; headers: (key: string) => Recor
 /**
  * 用剛貼上的金鑰當場問供應商有哪些模型（2026-10-30）。
  *
- * 起因（User）：「我有 claude 金鑰，我要輸入，但是他模型不會出現」。
+ * 起因：「我有 claude 金鑰，我要輸入，但是他模型不會出現」。
  * 型錄是主機端拿 .env 裡的金鑰抓的，而 ANTHROPIC_API_KEY 一直是佔位字串、每次都 401，
  * 所以第一把真金鑰永遠進不來：要有金鑰才有型錄，要有型錄才挑得了模型、才加得進金鑰。
  *
@@ -155,7 +159,7 @@ async function listModels(
       if (res.status === 401 || res.status === 403 || KEY_INVALID.test(body)) {
         return { error: `供應商說這把金鑰無效（HTTP ${res.status}），請確認有沒有貼完整、是不是這一家的金鑰。` };
       }
-      return { error: `上游回 HTTP ${res.status}，這不一定是金鑰的問題，稍後再試一次。` };
+      return { error: `供應商回應 HTTP ${res.status}，這不一定是金鑰的問題，稍後再試一次。` };
     }
     const d = (await res.json()) as {
       data?: { id?: string }[];
@@ -171,7 +175,7 @@ async function listModels(
     return { models };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    return { error: `連不到上游：${msg.slice(0, 80)}——這不是金鑰的問題。` };
+    return { error: `連不到供應商：${msg.slice(0, 80)}。這不是金鑰的問題。` };
   }
 }
 
@@ -198,10 +202,8 @@ export async function GET() {
     statuses.sort((a, b) => String(b.at ?? "").localeCompare(String(a.at ?? "")));
     return NextResponse.json({ pending: pending.length, statuses: statuses.slice(0, 10) });
   } catch (e) {
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : String(e) },
-      { status: 500 }
-    );
+    console.warn("[upstream-keys] 讀不到佇列資料夾:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "暫時讀不到資料，請稍後再試" }, { status: 503 });
   }
 }
 
@@ -218,12 +220,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: "請求 body 不是合法 JSON" }, { status: 400 });
-  }
+  const parsed = await readJsonObject(request);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const body = parsed.body;
 
   // ── 用貼上的金鑰讀模型清單：只問不寫（2026-10-30）────────────────
   if (str(body.op, 20) === "list-models") {
@@ -240,7 +239,7 @@ export async function POST(request: NextRequest) {
   }
 
   // ── 自訂單價：走同一條 spool（2026-09-21）──────────────────────
-  // User：「C6 沒看到可以填價格的地方」。
+  // 使用者回饋：「C6 沒看到可以填價格的地方」。
   // LiteLLM 內建價目涵蓋多數公開模型，但自架模型與剛出的型號沒有——
   // 那時花費會記成 0。對一個賣點是「看得到花多少錢」的東西，
   // 記 0 比記錯更糟，因為它看起來很正常。
@@ -250,20 +249,19 @@ export async function POST(request: NextRequest) {
   if (str(body.op, 20) === "price") {
     const modelName = str(body.modelName, 80);
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,79}$/.test(modelName) || modelName.includes("*")) {
-      return NextResponse.json({ error: `部署名不合法：${modelName}` }, { status: 400 });
+      return NextResponse.json({ error: `模型名稱不合法：${modelName}` }, { status: 400 });
     }
-    const clear = body.inputPerMTok == null || body.inputPerMTok === "";
+    // 清除自訂價要兩欄都明確送 null；空字串是「沒填」，不是「清除」。
+    const clear = body.inputPerMTok === null && body.outputPerMTok === null;
     let inputPerMTok: number | null = null;
     let outputPerMTok: number | null = null;
     if (!clear) {
-      inputPerMTok = Number(body.inputPerMTok);
-      outputPerMTok = Number(body.outputPerMTok);
-      if (!Number.isFinite(inputPerMTok) || inputPerMTok < 0) {
-        return NextResponse.json({ error: "輸入單價要是 0 或正數" }, { status: 400 });
+      const pair = parsePricePair(body.inputPerMTok, body.outputPerMTok);
+      if ("error" in pair) {
+        return NextResponse.json({ error: pair.error }, { status: 400 });
       }
-      if (!Number.isFinite(outputPerMTok) || outputPerMTok < 0) {
-        return NextResponse.json({ error: "輸出單價要是 0 或正數" }, { status: 400 });
-      }
+      inputPerMTok = pair.input;
+      outputPerMTok = pair.output;
       // 一個離譜值的擋：每百萬 1000 美元是現行最貴模型的百倍以上，
       // 多半是把「每 token」當成「每百萬」貼進來了。
       if (inputPerMTok > 1000 || outputPerMTok > 1000) {
@@ -300,13 +298,13 @@ export async function POST(request: NextRequest) {
       ok: true,
       id,
       message: clear
-        ? `已排入佇列：清除 ${modelName} 的自訂單價，改用 LiteLLM 內建價目。套用時閘道會重啟數秒。`
-        : `已排入佇列：把 ${modelName} 的單價設為每百萬 token 輸入 ${inputPerMTok}、輸出 ${outputPerMTok} 美元。套用時閘道會重啟數秒。`,
+        ? `已排入佇列：清除 ${modelName} 自己填的單價，改用閘道內建的單價。套用時閘道會重新啟動約 50 到 80 秒。`
+        : `已排入佇列：把 ${modelName} 的單價設為每百萬 token 輸入 ${inputPerMTok}、輸出 ${outputPerMTok} 美元。套用時閘道會重新啟動約 50 到 80 秒。`,
     });
   }
 
   // ── 換部署後端：走同一條 spool（2026-09-21）────────────────────
-  // User：「裡面的模型要到期了，但我沒有看到可以更換的地方」。
+  // 使用者回饋：「裡面的模型要到期了，但我沒有看到可以更換的地方」。
   // 在這之前，要把某個部署改成打另一支模型只能 ssh 進去改 litellm-config.yaml。
   //
   // 這裡只寫請求檔，實際的文字替換、重啟、驗證、失敗回滾都在主機端腳本，
@@ -315,11 +313,11 @@ export async function POST(request: NextRequest) {
     const modelName = str(body.modelName, 80);
     const backendModel = str(body.backendModel, 160);
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,79}$/.test(modelName) || modelName.includes("*")) {
-      return NextResponse.json({ error: `部署名不合法：${modelName}` }, { status: 400 });
+      return NextResponse.json({ error: `模型名稱不合法：${modelName}` }, { status: 400 });
     }
     if (!/^[a-z][a-z0-9_]*\/[A-Za-z0-9._\-/:]+$/.test(backendModel) || backendModel.includes("*")) {
       return NextResponse.json(
-        { error: `新的後端模型要寫成「供應商/型號」，例如 vertex_ai/gemini-3.8-flash` },
+        { error: `新的實際模型要寫成「供應商/型號」，例如 vertex_ai/gemini-3.8-flash` },
         { status: 400 }
       );
     }
@@ -344,17 +342,47 @@ export async function POST(request: NextRequest) {
       id,
       message:
         `已排入佇列：把 ${modelName} 改成打 ${backendModel}。` +
-        "主機端每分鐘處理一次，套用時閘道會重啟數秒；" +
-        "套用後會實際去問閘道有沒有生效，沒生效或起不來會自動回滾。結果看上面的套用紀錄。",
+        "主機端每分鐘處理一次，套用時閘道會重新啟動約 50 到 80 秒；" +
+        "套用後會確認有沒有生效，沒有就自動還原。結果看「套用紀錄」。",
+    });
+  }
+
+  // ── 停用／啟用模型：走同一條 spool（2026-12-23）─────────────────
+  // 主機端把設定檔那一段改成註解，不刪除，所以隨時可以再啟用。
+  const op = str(body.op, 20);
+  if (op === "disable" || op === "enable") {
+    const modelName = str(body.modelName, 80);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,79}$/.test(modelName)) {
+      return NextResponse.json({ error: `模型名稱不合法：${modelName}` }, { status: 400 });
+    }
+    const id = randomUUID();
+    try {
+      await mkdir(SPOOL, { recursive: true });
+      const tmp = path.join(SPOOL, `${id}.json.tmp`);
+      await writeFile(tmp, JSON.stringify({ id, op, modelName, createdAt: new Date().toISOString() }), {
+        encoding: "utf8",
+        mode: 0o600,
+      });
+      await rename(tmp, path.join(SPOOL, `${id}.json`));
+    } catch (e) {
+      return NextResponse.json(
+        { error: `寫入待套用佇列失敗：${e instanceof Error ? e.message : String(e)}` },
+        { status: 500 }
+      );
+    }
+    return NextResponse.json({
+      ok: true,
+      id,
+      message: `已排入佇列：${op === "disable" ? "停用" : "啟用"} ${modelName}。套用時閘道會重新啟動約 50 到 80 秒。結果看「套用紀錄」。`,
     });
   }
 
   // ── 移除：走同一條 spool，但不需要 provider 也不需要金鑰 ──────────
-  // （2026-09-09 補。原本只有新增，User 回報「網頁沒有設計介面讓我停用或刪除」。）
+  // （2026-09-09 補。原本只有新增，使用者回報「網頁沒有設計介面讓我停用或刪除」。）
   if (str(body.op, 20) === "remove") {
     const envVar = str(body.envVar, 60).toUpperCase();
     if (!/^[A-Z][A-Z0-9_]{2,60}$/.test(envVar)) {
-      return NextResponse.json({ error: `環境變數名不合法：${envVar}` }, { status: 400 });
+      return NextResponse.json({ error: `金鑰代號不合法：${envVar}` }, { status: 400 });
     }
     const id = randomUUID();
     try {
@@ -374,7 +402,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       ok: true,
       id,
-      message: `已排入移除佇列（${envVar}）。主機端每分鐘處理一次，套用時閘道會重啟數秒。結果會出現在上面的套用紀錄。`,
+      message: `已排入移除佇列（${envVar}）。主機端每分鐘處理一次，套用時閘道會重新啟動約 50 到 80 秒。結果看「套用紀錄」。`,
     });
   }
 
@@ -394,21 +422,21 @@ export async function POST(request: NextRequest) {
     );
   }
   if (!modelName || !backendModel) {
-    return NextResponse.json({ error: "要指定加進哪個模型組、以及上游模型名" }, { status: 400 });
+    return NextResponse.json({ error: "要指定加進哪個模型名稱、以及打哪一支模型" }, { status: 400 });
   }
-  // 開新的模型組（2026-09-21，User：「既然可以選擇模型了，那新增時也要可以選擇模型吧」）。
+  // 開新的模型組。
   // 部署名是專案要送出去的字串，所以只收乾淨的字元；含 * 的萬用名不能從這裡建，
   // 那是設定檔層級的決定，不該由一顆按鈕產生。
   const newGroup = body.newGroup === true;
   if (newGroup && (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,79}$/.test(modelName) || modelName.includes("*"))) {
     return NextResponse.json(
-      { error: "新模型組的名字只能用英數與 . _ -，開頭是英數，而且不能含萬用字元" },
+      { error: "新的模型名稱只能用英數與 . _ -，開頭是英數，而且不能含萬用字元" },
       { status: 400 }
     );
   }
   if (!/^[A-Z][A-Z0-9_]{2,60}$/.test(envVar)) {
     return NextResponse.json(
-      { error: "環境變數名只能用大寫英數與底線，開頭是字母，長度 3 到 61" },
+      { error: "金鑰代號只能用大寫英文、數字與底線，開頭是字母，長度 3 到 61" },
       { status: 400 }
     );
   }
@@ -421,6 +449,27 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
+
+  // ── 供應商要和模型對得上 ──────────────────────────────────────
+  // 下面的驗證只驗「所選供應商」，不比對的話別家的金鑰會混進這個模型的輪替。
+  const group = await getGroupBackends(modelName);
+  if (group.error) {
+    return NextResponse.json({ error: `讀不到閘道設定檔，現在不能新增金鑰：${group.error}` }, { status: 503 });
+  }
+  if (group.disabled && group.backends.length === 0) {
+    return NextResponse.json(
+      { error: `${modelName} 是已停用的模型。先在「已停用的模型」按「啟用」，再新增金鑰` },
+      { status: 400 }
+    );
+  }
+  const mismatch = providerMismatch({
+    provider,
+    modelName,
+    backendModel,
+    newGroup,
+    groupBackends: group.backends,
+  });
+  if (mismatch) return NextResponse.json({ error: mismatch }, { status: 400 });
 
   // ── 先驗金鑰，驗不過就不寫 ──────────────────────────────────────
   const v = await p.verify(key);
@@ -463,7 +512,7 @@ export async function POST(request: NextRequest) {
     id,
     message:
       `金鑰已驗證通過（${v.detail}），已排入套用佇列。` +
-      (newGroup ? `會開一個新的模型組 ${modelName}（打 ${backendModel}）。` : "") +
-      "主機端每分鐘處理一次，套用時閘道會重啟數秒。",
+      (newGroup ? `會開一個新的模型名稱 ${modelName}（打 ${backendModel}）。` : "") +
+      "主機端每分鐘處理一次，套用時閘道會重新啟動約 50 到 80 秒。",
   });
 }

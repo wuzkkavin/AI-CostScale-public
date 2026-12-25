@@ -14,9 +14,16 @@ import { listGatewayModelNames } from "@/lib/litellm";
  */
 export async function resolveAllowedBase(opts: {
   vertexPassthrough: boolean;
-}): Promise<{ models: string[]; usedFallback: boolean; reason: string | null }> {
+}): Promise<{
+  models: string[];
+  usedFallback: boolean;
+  /** 讀不到閘道的清單。與「讀得到，但閘道上沒有模型」分開：後者一樣用退路，但不是失敗。 */
+  unreadable: boolean;
+  reason: string | null;
+}> {
   let models: string[];
   let usedFallback = false;
+  let unreadable = false;
   let reason: string | null = null;
 
   try {
@@ -29,9 +36,10 @@ export async function resolveAllowedBase(opts: {
   } catch (err) {
     models = [...NON_SUB_MODEL_PATTERNS];
     usedFallback = true;
+    unreadable = true;
     reason = err instanceof Error ? err.message : String(err);
   }
 
   if (opts.vertexPassthrough) models = [...models, VERTEX_PASSTHROUGH_PATTERN];
-  return { models, usedFallback, reason };
+  return { models, usedFallback, unreadable, reason };
 }

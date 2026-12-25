@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth-guard";
 import { patchSubscription, deleteSubscription } from "@/lib/db";
+import { parseNumberInput } from "@/lib/subs-validate";
+import { readJsonObject, parseId, parseIntInRange, parseDay } from "@/lib/api-input";
 
 export const dynamic = "force-dynamic";
 
@@ -12,25 +14,28 @@ export async function PATCH(
   if (guard) return guard;
 
   const { id } = await ctx.params;
-  const numericId = Number(id);
-  if (!Number.isInteger(numericId)) {
-    return NextResponse.json({ error: "id 不合法" }, { status: 400 });
+  const numericId = parseId(id);
+  if (numericId === null) {
+    return NextResponse.json({ error: "訂閱編號（id）不合法" }, { status: 400 });
   }
 
-  let body: Record<string, unknown>;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "請求 body 不是合法 JSON" }, { status: 400 });
-  }
+  const parsed = await readJsonObject(request);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const body = parsed.body;
 
   const patch: Parameters<typeof patchSubscription>[1] = {};
-  if (typeof body.service === "string") patch.service = body.service.trim();
+  if (typeof body.service === "string") {
+    patch.service = body.service.trim();
+    if (!patch.service) return NextResponse.json({ error: "請填服務名稱" }, { status: 400 });
+  }
   if (typeof body.plan === "string") patch.plan = body.plan.trim() || null;
   if (body.fee !== undefined) {
-    const fee = Number(body.fee);
-    if (!Number.isFinite(fee) || fee < 0) {
-      return NextResponse.json({ error: "費用必須是 0 以上的數字" }, { status: 400 });
+    const fee = parseNumberInput(body.fee);
+    if (fee === null || fee < 0) {
+      return NextResponse.json(
+        { error: "請填費用（0 以上的數字，不加逗號與貨幣符號）" },
+        { status: 400 }
+      );
     }
     patch.fee = fee;
   }
@@ -54,17 +59,20 @@ export async function PATCH(
     }
   }
   if (body.billingMonth !== undefined && body.billingMonth !== null) {
-    const month = Number(body.billingMonth);
-    if (!Number.isInteger(month) || month < 1 || month > 12) {
+    const month = parseIntInRange(body.billingMonth, 1, 12);
+    if (month === null) {
       return NextResponse.json({ error: "扣款月份必須是 1 到 12 的整數" }, { status: 400 });
     }
     patch.billingMonth = month;
   }
   if (typeof body.currency === "string") patch.currency = body.currency.trim().toUpperCase();
   if (body.billingDay !== undefined) {
-    const day = Number(body.billingDay);
-    if (!Number.isInteger(day) || day < 1 || day > 28) {
-      return NextResponse.json({ error: "扣款日必須是 1 到 28 的整數" }, { status: 400 });
+    const day = parseIntInRange(body.billingDay, 1, 28);
+    if (day === null) {
+      return NextResponse.json(
+        { error: "扣款日必須是 1 到 28 的整數（29 到 31 號扣款的請填 28）" },
+        { status: 400 }
+      );
     }
     patch.billingDay = day;
   }
@@ -79,7 +87,7 @@ export async function PATCH(
     // null 是合法值（還沒確認），所以不能用 typeof === "boolean" 擋。
     if (body.overseas !== null && typeof body.overseas !== "boolean") {
       return NextResponse.json(
-        { error: "overseas 只能是 true、false 或 null" },
+        { error: "「帳單有沒有國外交易服務費」只能選有、沒有或還沒確認" },
         { status: 400 }
       );
     }
@@ -87,8 +95,8 @@ export async function PATCH(
   }
   if (typeof body.reviewAt === "string") {
     const reviewAt = body.reviewAt.trim();
-    if (reviewAt && !/^\d{4}-\d{2}-\d{2}$/.test(reviewAt)) {
-      return NextResponse.json({ error: "複查日要是 YYYY-MM-DD" }, { status: 400 });
+    if (reviewAt && !parseDay(reviewAt)) {
+      return NextResponse.json({ error: "複查日要是 YYYY-MM-DD 格式的有效日期" }, { status: 400 });
     }
     // 空字串代表清掉，所以這裡送的是 null 而不是略過。
     patch.reviewAt = reviewAt || null;
@@ -109,9 +117,9 @@ export async function DELETE(
   if (guard) return guard;
 
   const { id } = await ctx.params;
-  const numericId = Number(id);
-  if (!Number.isInteger(numericId)) {
-    return NextResponse.json({ error: "id 不合法" }, { status: 400 });
+  const numericId = parseId(id);
+  if (numericId === null) {
+    return NextResponse.json({ error: "訂閱編號（id）不合法" }, { status: 400 });
   }
   const ok = await deleteSubscription(numericId);
   if (!ok) return NextResponse.json({ error: "刪除失敗" }, { status: 500 });

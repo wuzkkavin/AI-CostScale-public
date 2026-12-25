@@ -4,6 +4,7 @@ import Google from "next-auth/providers/google";
 import Credentials from "next-auth/providers/credentials";
 import { getAdminConfig, inputWithinLimits, verifyAdminLogin } from "@/lib/admin-password";
 import { googleEnabled } from "@/lib/auth-config";
+import { installDir } from "@/lib/public-urls";
 import { authSecretProblem, secretProblemText } from "@/lib/secret-check";
 import {
   clientIp,
@@ -56,8 +57,10 @@ if (SECRET_PROBLEM !== null && process.env.AUTH_DISABLED !== "1" && process.env.
   const g = globalThis as unknown as { __csSecretWarned?: boolean };
   if (!g.__csSecretWarned) {
     g.__csSecretWarned = true;
+    const dir = installDir();
+    const envFile = dir ? ` ${dir}/.env ` : "安裝資料夾裡的 .env ";
     console.warn(
-      `[auth] 警告：AUTH_SECRET ${secretProblemText(SECRET_PROBLEM)}，儀表板已停用所有登入，也不接受任何 session。請把 .env 的 AUTH_SECRET 換成新的亂數並重建儀表板（登入頁有步驟）。`,
+      `[auth] 警告：AUTH_SECRET ${secretProblemText(SECRET_PROBLEM)}，儀表板已停用所有登入，也不接受任何 session。請把${envFile}的 AUTH_SECRET 換成新的亂數並重建儀表板（登入頁有步驟）。`,
     );
   }
 }
@@ -130,6 +133,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   session: { strategy: "jwt", maxAge: 7 * 24 * 60 * 60 },
   pages: {
     signIn: "/login",
+    // 白名單擋下（AccessDenied）走的是 error 頁，不是 signIn 頁；不設這行會停在套件內建的英文頁。
+    error: "/login",
   },
   // 失敗登入只留 auth 自己那一行（logLogin）；其餘錯誤也只印單行，不印堆疊。
   logger: {

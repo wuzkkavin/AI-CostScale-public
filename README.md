@@ -26,11 +26,14 @@
 | 花費總覽 | 依專案、模型、日期拆開看，美金與台幣並列 |
 | 營運大屏 | 全螢幕的即時數據畫面：流量拓撲、近 24 小時呼叫、免費額度、異常事件 |
 | 免費額度追蹤 | 多把免費金鑰輪替，每天用了多少、剩多少一目了然 |
-| 上游金鑰管理 | 在網頁上新增、移除供應商金鑰，送出前先驗證，失敗自動回滾 |
-| 預算告警 | 接近或超過預算時寄信，同時顯示在儀表板上 |
+| 金鑰與模型 | 在網頁上新增、測試、移除供應商金鑰，換模型、改單價、停用模型；送出前先驗證，失敗自動還原 |
+| 待處理事項 | 模型快停用、預算快超過、花費暴增、訂閱快續約，集中列在每一頁最上面，並附上怎麼處理 |
+| 預算告警 | 接近或超過預算、單日花費暴增時寄信，同時顯示在儀表板上 |
+| 用量明細 | 各通道用量與狀態、換模型試算、逐筆請求紀錄、Google Cloud 帳單核對 |
 | 訂閱橋接（選用） | 讓自己的專案透過閘道使用你已付費的 Claude Code、Codex、Antigravity 訂閱 |
-| 訂閱省下多少 | 統計訂閱實際用掉的 token，換算成官方 API 價格，看月費值不值得 |
+| 訂閱划不划算 | 統計訂閱實際用掉的 token，換算成官方 API 價格，看月費值不值得 |
 | 專案看板（選用） | 彙整各專案 repo 裡的進度檔，一頁看完所有專案走到哪裡 |
+| 圖文說明書 | 儀表板裡就有，常用的步驟都有標號截圖，不熟電腦的人也能照著做 |
 
 ## 架構
 
@@ -68,7 +71,7 @@ docker compose -f docker-compose.setup.yml run --rm setup
 docker compose up -d --build
 ```
 
-第三行互動問你管理員帳號密碼與一把 AI 金鑰（可跳過），第四行啟動。之後開 `http://localhost:3000` 登入。限制：只有這台電腦連得到、電腦關機就不通，沒有閘道看門狗，儀表板不能直接新增上游金鑰，訂閱橋接、用量收集器、專案看板在本機模式沒有測試過。
+第三行互動問你管理員帳號密碼與一把 AI 金鑰（可跳過），第四行啟動。之後開 `http://localhost:3000` 登入。限制：只有這台電腦連得到、電腦關機就不通，沒有閘道看門狗，儀表板不能直接新增供應商金鑰與換模型，訂閱橋接、用量收集器、專案看板在本機模式沒有測試過。
 
 **裝在雲端主機**：最快的做法：照 **[INSTALL.md 的「快速安裝」](INSTALL.md)** 執行一支腳本，回答幾個問題就裝好。要手動安裝，照 **[INSTALL.md](INSTALL.md)** 第 1 到 8 節一節一節做，每一節都有確認步驟。
 
@@ -82,6 +85,13 @@ docker compose up -d --build
 
 用 Claude Code 的話，可以讓它帶你裝：把 `skills/costscale-install` 資料夾複製到 `~/.claude/skills/`，然後對 Claude Code 說「幫我安裝 AI CostScale」。
 
+## 更新到新版
+
+先備份，再取得新版、更新資料庫、重建，每一步的指令都在 INSTALL.md：
+
+- 裝在雲端主機：[INSTALL.md 第 12 節](INSTALL.md#12-更新到新版)，資料庫用 `bash scripts/migrate.sh up` 更新
+- 裝在自己電腦上：[INSTALL.md 的「更新到新版」](INSTALL.md#更新到新版)，Windows 不需要 bash
+
 ## 目錄
 
 ```
@@ -90,10 +100,12 @@ docker-compose.vps.yml    正式機覆寫檔（埠位、憑證掛載）
 docker-compose.setup.yml  本機安裝模式的設定工具（只需要 Docker）
 litellm-config.yaml       閘道的模型與供應商設定
 .env.example              所有設定項目與說明
-dashboard/                儀表板（Next.js）
-db/init/                  資料表，第一次啟動時自動建立
-scripts/                  主機上的排程腳本、發金鑰；local-setup.py 與 local-scheduler.py 是本機安裝模式用的
+dashboard/                儀表板（Next.js），測試在 dashboard/tests/
+db/init/                  資料表，第一次啟動時自動建立；之後的更新用 scripts/migrate.sh 套用
+scripts/                  主機上的排程腳本、資料庫更新、發金鑰；local-setup.py 與 local-scheduler.py 是本機安裝模式用的
 collector/                訂閱用量收集器：複製到任何一台 Windows 電腦，雙擊安裝
+scripts/dev/              開發用：假資料庫、說明書截圖用的示範站、資料庫更新的測試
+.github/workflows/        自動測試：型別、測試、ESLint、建置
 deploy/                   nginx 設定片段與主機設定腳本
 bridge/                   訂閱橋接（Windows）
 helper/                   專案看板的本機小幫手（Windows）
@@ -108,5 +120,7 @@ skills/costscale-install/ 帶你安裝這套軟體的 Claude Code skill
 ## 授權
 
 > `dashboard/public/private/` 裡的文字貼紙圖是網友自製、非官方的第三方圖檔，不在 MIT 授權範圍內，詳見該目錄的 `THIRD-PARTY-NOTICE.md`。
+
+> `dashboard/app/fonts/` 裡的字型是 SIL OFL 1.1 授權，全文在各字型資料夾的 `OFL.txt`。
 
 [MIT](LICENSE)

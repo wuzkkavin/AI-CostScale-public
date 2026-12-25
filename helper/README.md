@@ -8,14 +8,14 @@
 
 1. 把**整個 `helper` 資料夾**複製到這台電腦任一固定位置（之後不要移動）。
 2. 把專案根目錄（放各專案資料夾的那一層）**拖到 `setup-pc.bat` 上**。它會依序問兩件事：
-   - 儀表板網址：伺服器 `.env` 裡的 `AUTH_URL`，例如 `https://cost.example.com`
+   - 儀表板網址：伺服器 `.env` 裡的 `AUTH_URL`，例如 `https://cost.example.com`（已設定環境變數 `COSTSCALE_BOARD_URL` 時直接採用，不會問）
    - 推送金鑰：伺服器 `.env` 裡的 `BOARD_PUSH_TOKEN`
 
    然後寫好設定、註冊 4 小時一次的靜默同步。
 3. 雙擊 **`board-sync-all.bat`** 立刻同步一次，看到 `[OK]` 就成功了。
 4. 要讓看板的「開啟」按鈕能在這台電腦打開專案，再雙擊 **`install.bat`**（註冊 `apphub://` 協定）。
 
-不需要系統管理員。
+不需要系統管理員。小幫手沒有內建任何網址，沒設定就不會送出任何資料。
 
 ## 設定檔（都在 %USERPROFILE%）
 

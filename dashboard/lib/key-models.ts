@@ -5,7 +5,7 @@
  * 隨用隨付的新模型也會一次開給所有軟體。現在只整理，不擴大：
  *
  * - 保留這把金鑰目前勾選的模型。新模型要到該軟體的「模型」逐一開放。
- * - 拿掉閘道上已不存在的名字（模型改名或移除後留下的）。
+ * - 拿掉閘道上已不存在的名字（模型改名或移除後留下的）。在畫面上停用的不算：之後啟用要能直接再用。
  * - 萬用樣式、`default` 別名、帶供應商前綴的項目原樣保留，那些不是閘道的部署名。
  * - 金鑰上完全沒有清單時才用閘道全部模型：那是簽發時白名單沒套上的補救路徑，
  *   不補的話那把金鑰是全開的，連訂閱通道都打得到。
@@ -27,6 +27,27 @@ const SUB_VARIANT_PREFIXES: Record<string, string[]> = {
   "sub-agy-claude": ["sub-agy-claude-", "sub-agy-gpt-"],
 };
 
+/** 訂閱來源的顯示名稱。 */
+const SUB_LABELS: Record<string, string> = {
+  "sub-claude": "Claude",
+  "sub-codex": "Codex",
+  "sub-gemini": "Gemini",
+  "sub-imagegen": "產圖（Codex）",
+  "sub-agy-claude": "Claude（Antigravity）",
+};
+
+export const subLabel = (key: string) => SUB_LABELS[key] ?? key;
+
+/** 模型名稱屬於哪個訂閱來源，例如 sub-codex-gpt-6-luna → sub-codex。認不出來就回原名。 */
+export function subSourceOf(model: string): string {
+  if (model in SUB_LABELS) return model;
+  const hit = Object.entries(SUB_VARIANT_PREFIXES).find(([, prefixes]) => prefixes.some((p) => model.startsWith(p)));
+  return hit ? hit[0] : model;
+}
+
+/** 是不是走訂閱的模型。用量紀錄裡會帶供應商前綴，例如 openai/sub-imagegen。 */
+export const isSubModel = (model: string) => /^([^/]+\/)?sub-/.test(model);
+
 /** 把授權的訂閱來源展開成「來源本身＋閘道上它底下的所有模型」。 */
 export function expandSubModels(subs: string[], gatewaySubNames: string[]): string[] {
   const out = new Set(subs);
@@ -43,7 +64,9 @@ export function expandSubModels(subs: string[], gatewaySubNames: string[]): stri
 export function resyncNonSubModels(
   currentModels: string[],
   gatewayModels: string[],
-  vertexPattern: string
+  vertexPattern: string,
+  /** 停用中的模型。閘道上看不到，但設定還在。 */
+  disabled: string[] = []
 ): { models: string[]; removed: string[] } {
   const entries = currentModels.filter((m) => !m.startsWith("sub-") && m !== vertexPattern);
   const isDeploymentName = (m: string) => !m.includes("*") && !m.includes("/") && m !== DEFAULT_ALIAS;
@@ -55,11 +78,12 @@ export function resyncNonSubModels(
     return { models: [...new Set([...gatewayModels, ...others])], removed: [] };
   }
 
-  const kept = named.filter((m) => gatewayModels.includes(m));
+  const exists = (m: string) => gatewayModels.includes(m) || disabled.includes(m);
+  const kept = named.filter(exists);
   if (kept.length === 0) return { models: entries, removed: [] };
 
   return {
     models: [...new Set([...kept, ...others])],
-    removed: named.filter((m) => !gatewayModels.includes(m)),
+    removed: named.filter((m) => !exists(m)),
   };
 }

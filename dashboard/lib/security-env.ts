@@ -1,24 +1,36 @@
+import { installDir } from "@/lib/public-urls";
 import { dbPasswordProblem, secretProblem } from "@/lib/secret-check";
 import { isLocalMode } from "@/lib/mode";
 import { buildSecurityWarnings, PassLogGate, type SecurityWarning } from "@/lib/security-warnings";
 
-/** 依目前的環境變數算出要顯示的安全警告。每次請求都重算（只讀環境變數，幾乎沒有成本）。 */
-export function currentSecurityWarnings(env: Record<string, string | undefined> = process.env): SecurityWarning[] {
-  return buildSecurityWarnings(
-    {
-      authDisabled: env.AUTH_DISABLED === "1",
-      masterKeyTemplate: secretProblem(env.LITELLM_MASTER_KEY) !== null,
-      dbPasswordTemplate: dbPasswordProblem(env.DATABASE_URL) !== null,
-    },
-    isLocalMode(env),
-  );
+/** 依目前的環境變數算出要顯示的安全警告。每次請求都重算（只讀環境變數，幾乎沒有成本）。任何例外都當成沒有警告。 */
+export function currentSecurityWarnings(
+  env: Record<string, string | undefined> = process.env,
+  dir: string | null = installDir()
+): SecurityWarning[] {
+  try {
+    return buildSecurityWarnings(
+      {
+        authDisabled: env.AUTH_DISABLED === "1",
+        masterKeyTemplate: secretProblem(env.LITELLM_MASTER_KEY) !== null,
+        dbPasswordTemplate: dbPasswordProblem(env.DATABASE_URL) !== null,
+      },
+      dir,
+      isLocalMode(env)
+    );
+  } catch {
+    return [];
+  }
 }
 
 /** 儀表板啟動時呼叫一次（instrumentation.ts）：每一項警告各留一行 log。 */
 export function logStartupSecurityWarnings(): void {
   for (const w of currentSecurityWarnings()) {
     console.warn(`[security] 警告：${w.tag}。${w.summary}`);
-    for (const line of w.fix) console.warn(`[security]   修正：${line}`);
+    for (const step of w.fix) {
+      console.warn(`[security]   修正：${step.text}`);
+      for (const c of step.commands ?? []) console.warn(`[security]     ${c.label ?? ""}${c.command}`);
+    }
   }
 }
 

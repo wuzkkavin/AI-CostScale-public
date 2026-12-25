@@ -32,12 +32,18 @@
 .PARAMETER IntervalMinutes
   多久回報一次。預設 30。
 
+.PARAMETER Url
+  你的儀表板網址，例如 https://cost.example.com（後面的 /api/cli-usage 會自動補上）。
+  不給的話會依序找：同資料夾的 _url.txt → 既有的環境變數 COSTSCALE_CLI_USAGE_URL →
+  都沒有才問人。結果寫進**使用者範圍**的環境變數 `COSTSCALE_CLI_USAGE_URL`。
+
 .PARAMETER Uninstall
   移除啟動項並結束常駐行程。
 #>
 [CmdletBinding()]
 param(
   [int]$IntervalMinutes = 30,
+  [string]$Url,
   [switch]$Uninstall
 )
 
@@ -100,6 +106,56 @@ if ($explicit) {
 （其中 OTEL_EXPORTER_OTLP_HEADERS 那一行就是 token），設完重開一個終端機再跑這支。
 '@
 }
+
+# ── 回報網址：四個來源，由近而遠 ─────────────────────────────────────
+# 1. -Url 參數
+# 2. 與本腳本同資料夾的 _url.txt
+# 3. 機器上既有的環境變數
+# 4. 都沒有才問
+# 沒有預設值：猜一個網址等於把用量與 token 送到別人的主機。
+function ConvertTo-UsageEndpoint {
+  param([string]$InputUrl)
+  if (-not $InputUrl) { return $null }
+  $u = $InputUrl.Trim().Trim([char[]]@('"', "'", '<', '>')).Trim()
+  if ($u -match '\s') { return $null }
+  if ($u -notmatch '^(https?://[^/?#]+)(.*)$') { return $null }
+  $base = $Matches[1]
+  $path = $Matches[2].TrimEnd('/')
+  if ($path -match '^[^?#]*/api/cli-usage$') { return $base + $path }
+  return $base + '/api/cli-usage'
+}
+
+function Get-ExistingUrl {
+  foreach ($scope in @('Process', 'User', 'Machine')) {
+    $v = [Environment]::GetEnvironmentVariable('COSTSCALE_CLI_USAGE_URL', $scope)
+    if ($v) { return $v }
+  }
+  return $null
+}
+
+if (-not $Url) {
+  $urlFile = Join-Path $PSScriptRoot '_url.txt'
+  if (Test-Path $urlFile) {
+    $Url = [string](Get-Content -LiteralPath $urlFile -Encoding UTF8 | Where-Object { $_.Trim() } | Select-Object -First 1)
+    $Url = $Url.Trim()
+    if ($Url) { Write-Host '      回報網址取自同資料夾的 _url.txt。' -ForegroundColor DarkGray }
+  }
+}
+if (-not $Url) { $Url = Get-ExistingUrl }
+if (-not $Url) {
+  Write-Host ''
+  Write-Host '這台機器上還沒有設定回報網址。' -ForegroundColor Yellow
+  Write-Host '請貼上你的儀表板網址，例如 https://cost.example.com ：'
+  $Url = [string](Read-Host '  網址')
+}
+$endpoint = ConvertTo-UsageEndpoint $Url
+if (-not $endpoint) {
+  Write-Error '回報網址沒有填或格式不對，安裝中止。網址要以 http:// 或 https:// 開頭、中間不能有空白，例如 https://cost.example.com。請重新執行安裝並貼上正確的網址；如果沒有看到詢問網址，請改正同資料夾的 _url.txt，或加上 -Url 參數指定。' -ErrorAction Continue
+  exit 1
+}
+[Environment]::SetEnvironmentVariable('COSTSCALE_CLI_USAGE_URL', $endpoint, 'User')
+$env:COSTSCALE_CLI_USAGE_URL = $endpoint
+Write-Host "      回報網址：$endpoint" -ForegroundColor Green
 
 # ── 步驟 2：試跑 ─────────────────────────────────────────────────────
 Write-Host '[2/4] 試跑一次（不會真的送出）…'

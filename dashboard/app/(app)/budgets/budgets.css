@@ -1,0 +1,129 @@
+/* 「預算告警」頁專用樣式。共用元件的樣式在 app/ui.css。 */
+
+.bud-sub {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.bud-lead {
+  margin: calc(var(--space-xs) * -1) 0 var(--space-sm);
+}
+/* 匯率讀不到時，標題下方的提醒 */
+.bud-fx {
+  margin-top: var(--space-sm);
+}
+/* 標題旁的「只通知，不會擋」「到了會擋」 */
+.bud-kind {
+  padding: 0.05rem 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+.bud-kind-stop {
+  border-color: var(--neg);
+  color: var(--neg-text);
+}
+
+/* 每一筆一列兩欄，窄的時候變成一欄 */
+.bud-list {
+  list-style: none;
+  margin-bottom: var(--space-sm);
+}
+.bud-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: var(--space-2xs) var(--space-md);
+  align-items: start;
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--rule-soft);
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+.bud-row:first-child {
+  padding-top: 0;
+}
+.bud-main,
+.bud-money {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bud-name {
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--ink);
+}
+.bud-name > span {
+  margin-left: 0.35rem;
+  font-size: var(--text-sm);
+}
+.bud-money {
+  text-align: right;
+}
+.bud-amt {
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--ink);
+}
+.bud-figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem var(--space-xs);
+}
+.bud-figure .stat-figure {
+  color: var(--ink);
+}
+.bud-off :is(.bud-name, .bud-amt, .stat-figure) {
+  color: var(--ink-2);
+}
+.bud-bar,
+.bud-foot,
+.bud-wide {
+  grid-column: 1 / -1;
+}
+.rankbar.bud-bar {
+  height: 8px;
+  margin: 0;
+}
+.bud-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2xs) var(--space-sm);
+}
+.bud-foot > .ui-disclosure {
+  flex: 1 1 16rem;
+  border-color: transparent;
+}
+.bud-actions {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.4rem 0;
+}
+
+@media (max-width: 700px) {
+  .bud-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bud-money {
+    text-align: left;
+  }
+  .bud-foot > .ui-disclosure {
+    flex-basis: 100%;
+  }
+}
+.bud-limit {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.bud-limit > :first-child {
+  width: 100%;
+}
+/* 文字按鈕的內距往左收，字才會對齊上面的說明 */
+.bud-limit > .ui-btn-text {
+  margin-left: -0.7rem;
+}

@@ -1,100 +1,91 @@
 import type { SubQuotaRecommendation, SubQuotaRow, SubQuotaStatus } from "@/lib/db";
+import { DataState, Disclosure } from "@/components/ui";
+import { formatTaipei } from "@/lib/format";
 
 const REC_TEXT: Record<SubQuotaRecommendation, string> = {
-  insufficient: "資料不足",
-  "never-used": "這 30 天完全沒用到",
+  insufficient: "資料還不夠，滿兩週後才有建議",
+  "never-used": "這 30 天完全沒用到，可以考慮取消或降級",
   "hit-limit": "曾經用滿，降級會不夠用",
   downgrade: "用不到三成，可以考慮降級",
-  moderate: "使用量適中",
-  "five-hour-only": "只有 5 小時視窗，無對應的週視窗",
+  moderate: "使用量適中，不用調整",
+  "five-hour-only": "只有 5 小時額度，沒有每週額度可以比",
 };
+
+/** 需要動作的才上色。 */
+const REC_CLASS: Partial<Record<SubQuotaRecommendation, string>> = {
+  "never-used": "k-crit",
+  "hit-limit": "k-crit",
+  downgrade: "k-crit",
+};
+
+/** 「Gemini Weekly」「5h」是供應商給的英文名稱，換成看得懂的。 */
+function windowText(label: string): string {
+  return label.replace(/\bWeekly\b/i, "每週額度").replace(/\b5h\b/i, "5 小時額度");
+}
 
 function pct(n: number | null): string {
   return n === null ? "—" : `${Number.isInteger(n) ? n : n.toFixed(1)}%`;
 }
 
-function taipei(d: Date | null): string {
-  if (!d) return "—";
-  return d.toLocaleString("zh-TW", {
-    timeZone: "Asia/Taipei",
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
-
-function name(r: SubQuotaRow): string {
-  return `${r.provider} · ${r.windowLabel}${r.plan ? `（${r.plan}）` : ""}`;
-}
-
 /**
- * 額度使用率（過去 30 天）（2026-10-21）。
+ * 額度使用率（過去 30 天）。
  *
- * 以 provider＋視窗名稱為單位，不歸到某一筆訂閱：閘道只抓得到一個 Claude 帳號，
- * 訂閱表與 provider 之間也沒有對應關係。
+ * 以供應商＋視窗名稱為單位，不歸到某一筆訂閱：閘道只抓得到一個 Claude 帳號，
+ * 訂閱表與供應商之間也沒有對應關係。
  */
 export default function SubUsagePanel({ status }: { status: SubQuotaStatus }) {
   return (
-    <section className="block tight" id="sub-usage">
-      <div className="panel">
-        <div className="panel-head">
-          <span className="panel-title">額度使用率（過去 30 天）</span>
-          <span className="microlabel">方案額度實際用到幾成，該不該降級</span>
-        </div>
+    <div className="ledger-cell" id="sub-usage">
+      <h2 className="subs-label">額度使用率（過去 30 天）</h2>
+      {status.error ? (
+        <DataState kind="error" what="額度使用率" />
+      ) : status.rows.length === 0 ? (
+        <DataState kind="empty" title="過去 30 天沒有使用紀錄">
+          這裡會顯示訂閱方案的額度用掉幾成，幫你判斷該不該降級。要先在「軟體」頁讓軟體使用訂閱額度，才會有紀錄。
+        </DataState>
+      ) : (
+        <>
+          <ul className="subs-use">
+            {status.rows.map((r) => (
+              <UsageRow key={`${r.provider}|${r.windowLabel}`} r={r} />
+            ))}
+          </ul>
+          <Disclosure title="這些數字怎麼看">
+            <p>
+              「平均」與「最高」看的是每一週用到最高的那個數字。滿兩週才給建議，建議只供參考。資料保留 30 天。
+            </p>
+            <p>這裡只看得到一個 Claude 帳號，分不出是下面哪一筆訂閱，請自己對照。</p>
+          </Disclosure>
+        </>
+      )}
+    </div>
+  );
+}
 
-        {status.error ? (
-          <div className="form-error">算不出來：{status.error}。這不代表沒有使用資料。</div>
-        ) : status.rows.length === 0 ? (
-          <div className="empty-state">
-            <span className="microlabel">Empty</span>
-            過去 30 天沒有訂閱額度的使用紀錄。
-          </div>
-        ) : (
-          <table className="ledger">
-            <tbody>
-              {status.rows.map((r) => {
-                const flagged = r.recommendation === "hit-limit" || r.recommendation === "downgrade" || r.recommendation === "never-used";
-                const weekly = r.recommendation !== "five-hour-only";
-                return (
-                  <tr key={`${r.provider}|${r.windowLabel}`} className={flagged ? "row-flagged" : undefined}>
-                    <td className="t-name">
-                      {name(r)}
-                      <small>
-                        {weekly
-                          ? `已結束 ${r.endedCycles} 週 · 本週目前 ${pct(r.currentUsed)}，${taipei(r.currentResetAt)} 重置（台北時間）`
-                          : "沒有對應的週視窗，單獨列出"}
-                      </small>
-                    </td>
-                    <td className="t-kind">
-                      {weekly ? `平均 ${pct(r.avgPeak)} · 最高 ${pct(r.maxPeak)}` : "—"}
-                    </td>
-                    <td className="t-amt">
-                      {weekly ? `用滿 ${r.fullCycles} 週` : "—"}
-                      <small>
-                        {r.fiveHourFull === null
-                          ? "5 小時視窗：無對應"
-                          : `${r.fiveHourLabel} 用滿 ${r.fiveHourFull} 次`}
-                      </small>
-                    </td>
-                    <td className="t-act">
-                      <span className="microlabel">{REC_TEXT[r.recommendation]}</span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-
-        <div className="panel-foot">
-          建議依過去 30 天，僅供參考。用的是每週視窗「每個週期的峰值」，不是 15 分鐘樣本的平均：
-          視窗的數值是累計的，一重置就掉回低值，取平均會被重置後的低值拉低。已結束少於 2 週的資料不足，不給建議。
-          資料只留 30 天。閘道只看得到一個 Claude 帳號，無法自動對應到你的哪一筆 Claude 訂閱，
-          所以這裡不歸到訂閱列，請自己對照。
-        </div>
+function UsageRow({ r }: { r: SubQuotaRow }) {
+  const weekly = r.recommendation !== "five-hour-only";
+  return (
+    <li>
+      <div className="subs-use-head">
+        <strong>
+          {r.provider} · {windowText(r.windowLabel)}
+          {r.plan ? `（${r.plan}）` : ""}
+        </strong>
+        {weekly ? <span className="num">這週已用 {pct(r.currentUsed)}</span> : null}
       </div>
-    </section>
+      {weekly ? (
+        <div className="rankbar" aria-hidden="true">
+          <i className={(r.currentUsed ?? 0) >= 100 ? "bar-over" : "bar-ok"} style={{ width: `${Math.min(r.currentUsed ?? 0, 100)}%` }} />
+        </div>
+      ) : null}
+      <p className={REC_CLASS[r.recommendation]}>{REC_TEXT[r.recommendation]}</p>
+      <p className="subs-sub">
+        {weekly
+          ? `已結束的 ${r.endedCycles} 週：平均 ${pct(r.avgPeak)}、最高 ${pct(r.maxPeak)}、用滿 ${r.fullCycles} 週。`
+          : ""}
+        {r.fiveHourFull === null ? "" : `5 小時額度用滿 ${r.fiveHourFull} 次。`}
+        {r.currentResetAt ? `${formatTaipei(r.currentResetAt).slice(5)} 重置。` : ""}
+      </p>
+    </li>
   );
 }

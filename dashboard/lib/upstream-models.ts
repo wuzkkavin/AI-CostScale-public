@@ -1,7 +1,7 @@
 /**
  * 「這把上游金鑰實際能用哪些模型」（2026-09-21）。
  *
- * 起因（User）：「有的模型會過時，就像 gemini 2.5 系列的即將要全部停用了，我要避免用到，
+ * 起因：「有的模型會過時，就像 gemini 2.5 系列的即將要全部停用了，我要避免用到，
  * 所以他們可以載入模型去看」。
  *
  * 為什麼資料要繞一圈：儀表板**刻意沒有掛 .env**，容器裡一把上游金鑰都沒有
@@ -143,8 +143,10 @@ export function checkDeployments(
   const seen = new Set<string>();
   const out: ModelCheck[] = [];
   for (const d of deployments) {
-    if (seen.has(d.backendModel)) continue;
-    seen.add(d.backendModel);
+    // 依「名稱＋後端」去重：兩個名稱打同一支模型時，兩個都要看得到、換得了。
+    const id = JSON.stringify([d.modelName, d.backendModel]);
+    if (seen.has(id)) continue;
+    seen.add(id);
     let present: boolean | null = null;
     let meta: ModelMeta | null = null;
     if (d.backendModel.includes("*")) {
@@ -172,7 +174,7 @@ export function metaOf(
 export type ModelGroup = { group: string; items: ModelMeta[] };
 
 /**
- * 把一堆模型 id 依分類分組（User：「使用者不一定清楚該用什麼模型」）。
+ * 把一堆模型 id 依分類分組。
  * 沒有中繼資料的（舊版抓取腳本寫的檔）全部歸到「其他」，不是憑空猜。
  */
 export function groupModels(
@@ -224,7 +226,7 @@ export function unusedModels(
   return catalog.models.filter((m) => !used.has(m));
 }
 
-// ── 到期提醒（2026-09-21，User：「到期前 10 天通知就好」）────────────────
+// ── 到期提醒────────────────
 
 /** 後端模型名前綴 → 抓取腳本裡的供應商代號。對不到就回 null，不猜。 */
 function providerOfBackend(backendModel: string): string | null {

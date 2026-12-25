@@ -1,0 +1,287 @@
+/* 說明頁專用樣式。內文的基本排版在 globals.css 的 .prose。 */
+
+.manual-start {
+  margin-top: var(--space-xs);
+  color: var(--ink-2);
+}
+.manual-start a {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
+.manual {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  gap: var(--space-lg);
+  align-items: start;
+  margin-top: var(--space-md);
+}
+
+/* ── 側邊：搜尋與目錄，跟著畫面走 ── */
+.manual-side {
+  position: sticky;
+  top: var(--space-sm);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--space-lg));
+}
+.manual-search-label {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.manual-found {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.6rem;
+}
+.manual-count {
+  flex: 1;
+  white-space: nowrap;
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+.manual-toggle {
+  display: none;
+}
+.manual-toc {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.manual-toc ul {
+  list-style: none;
+}
+.manual-toc-part {
+  display: block;
+  padding: var(--space-xs) 0 0.25rem 0.7rem;
+  color: var(--muted);
+}
+.manual-toc li:first-child > .manual-toc-part {
+  padding-top: 0;
+}
+.manual-toc a {
+  display: block;
+  padding: 0.35rem 0.5rem 0.35rem 0.7rem;
+  border-left: 2px solid var(--rule-soft);
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.manual-toc a:hover {
+  background: var(--paper-3);
+  color: var(--ink);
+}
+.manual-toc a:focus-visible {
+  outline-offset: -2px;
+}
+.manual-toc ul ul a {
+  padding-left: 1.6rem;
+}
+.manual-toc .manual-toc-now {
+  color: var(--ink);
+  font-weight: 600;
+}
+.manual-toc a[aria-current="true"] {
+  border-left-color: var(--accent);
+  background: var(--accent-dim);
+  color: var(--ink);
+}
+
+/* ── 內文 ── */
+/* 字比其他頁大一號：說明是拿來讀的，讀者也有年長的人。 */
+.manual-body {
+  font-size: 1.0625rem;
+  max-width: none;
+  min-width: 0;
+  scroll-margin-top: var(--space-sm);
+}
+/* 搜尋時前面的章節會隱藏，所以要取看得到的第一章。 */
+.manual-body > :nth-child(1 of .manual-chapter:not([hidden])) > h2 {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+.manual-body :is(p, li, h2, h3) {
+  max-width: 46rem;
+  overflow-wrap: anywhere;
+}
+.manual-body h2 {
+  font-size: var(--text-lg);
+}
+.manual-body h3 {
+  font-size: 1.25rem;
+}
+.manual-body table {
+  font-size: 1rem;
+}
+.manual-body a:not(.ui-btn) {
+  color: var(--accent-text);
+}
+.manual-body :is(h2, h3),
+.manual-alias {
+  scroll-margin-top: var(--space-md);
+}
+.manual-alias {
+  display: block;
+  height: 0;
+}
+/* ── 截圖 ── */
+.manual-body figure {
+  max-width: 100%;
+  margin: var(--space-xs) 0 var(--space-md);
+}
+.manual-shot {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-btn);
+  background: var(--paper-3);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.manual-shot:hover {
+  border-color: var(--accent);
+}
+.manual-shot img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.manual-body figcaption {
+  max-width: 46rem;
+  margin-top: 0.4rem;
+  font-size: var(--text-base);
+  color: var(--ink-2);
+}
+/* 只給眼睛看的提示；按鈕本身的名稱已經有「放大圖片」。 */
+.manual-body figcaption::after {
+  content: "（按圖可以放大）" / "";
+}
+/* 打開時整張的寬度都看得到，紅圈才不會跑到畫面外；按「放到最大」才左右捲。 */
+.manual-zoom {
+  overflow-x: auto;
+}
+.manual-zoom img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+/* 放到最大時交給對話框捲：高圖的左右捲軸才會一直在畫面裡，不用先捲到圖的最底下。 */
+.manual-zoom-max {
+  overflow: visible;
+}
+.manual-zoom-max img {
+  max-width: none;
+}
+::highlight(manual-hit) {
+  background-color: var(--warn-dim);
+  text-decoration: underline 2px;
+}
+/* 正在看的那一處 */
+::highlight(manual-hit-now) {
+  background-color: var(--accent-text);
+  color: var(--accent-ink);
+}
+
+/* ── 平板與手機：搜尋與目錄收成一條，貼在畫面最上面 ── */
+@media (max-width: 900px) {
+  .manual {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-sm);
+  }
+  .manual-side {
+    top: 0;
+    z-index: 5;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0 var(--space-2xs);
+    max-height: none;
+    padding: var(--space-2xs) 0;
+    background: var(--paper);
+    border-bottom: 1px solid var(--rule);
+  }
+  .manual-search-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .manual-search {
+    order: 2;
+  }
+  .manual-toggle {
+    order: 1;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    min-height: 2.75rem;
+    padding: 0 0.7rem;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-btn);
+    background: var(--paper-2);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .manual-toggle svg {
+    flex: none;
+  }
+  .manual-toggle[aria-expanded="true"] svg {
+    transform: rotate(90deg);
+  }
+  .manual-toggle-now {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 400;
+    color: var(--ink-2);
+  }
+  .manual-search .ui-input {
+    min-height: 2.75rem;
+  }
+  .manual-found {
+    order: 3;
+    grid-column: 1 / -1;
+  }
+  .manual-found:has(> .manual-count:empty) {
+    display: none;
+  }
+  .manual-toc {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: 65dvh;
+    padding: var(--space-xs) var(--space-2xs);
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    border-top: none;
+    border-radius: 0 0 var(--radius-panel) var(--radius-panel);
+    box-shadow: var(--shadow-panel);
+  }
+  .manual-toc-open {
+    display: block;
+  }
+  .manual-toc a {
+    padding-block: 0.6rem;
+  }
+  .manual-body,
+  .manual-body :is(h2, h3),
+  .manual-alias {
+    scroll-margin-top: 5rem;
+  }
+}

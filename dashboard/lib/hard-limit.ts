@@ -1,10 +1,21 @@
 import { getKeyBudgetResetAt, spendOfKeysSince } from "@/lib/db";
-import { setKeyMonthlyBudget, setKeySpend } from "@/lib/litellm";
+import { CHECK_SERVICES_HELP, refused } from "@/lib/issue-key";
+import { LiteLlmError, setKeyMonthlyBudget, setKeySpend } from "@/lib/litellm";
+
+/** 訊息是寫給使用者看的，可以直接顯示。閘道的原文只進伺服器紀錄。 */
+export class HardLimitError extends Error {}
+
+function plainReason(err: unknown): string {
+  if (err instanceof HardLimitError) return err.message;
+  console.warn("[hard-limit]", err instanceof Error ? err.message : err);
+  if (err instanceof LiteLlmError) return refused(err) ? "閘道不接受這次的設定。" : "閘道沒有正常回應。";
+  return "處理時發生錯誤。";
+}
 
 /**
  * 把「每月硬上限」套到一把虛擬金鑰上（2026-09-10）。
  *
- * User 裁決：超過就拒絕。執行的是 LiteLLM——金鑰的 max_budget 一旦被計數追上，
+ * 設計決定：超過就拒絕。執行的是 LiteLLM——金鑰的 max_budget 一旦被計數追上，
  * 閘道直接回錯誤、不轉發給供應商。這支只負責把閘道設成正確的狀態。
  *
  * ## 為什麼不能只設 max_budget
@@ -25,6 +36,9 @@ import { setKeyMonthlyBudget, setKeySpend } from "@/lib/litellm";
  *
  * 第 1 步成功、後面任何一步失敗，金鑰會停在「有上限、計數卻是累計」的狀態，
  * 最壞會把一個正常的軟體擋掉。所以失敗時把上限還原成 previousUsd，再往外丟錯誤。
+ * 第 1 步逾時也要還原：閘道說不定已經改了。
+ *
+ * 換金鑰不走這支：上限在簽發時就帶上了，只需要第 2 到 5 步（seedPeriodSpend）。
  */
 export async function applyHardLimit(params: {
   vkey: string;
@@ -37,30 +51,55 @@ export async function applyHardLimit(params: {
   const { vkey, retiredVkeys, usd, previousUsd } = params;
 
   if (usd == null) {
-    await setKeyMonthlyBudget({ key: vkey, maxBudgetUsd: null });
+    try {
+      await setKeyMonthlyBudget({ key: vkey, maxBudgetUsd: null });
+    } catch (err) {
+      throw new HardLimitError(
+        plainReason(err) + (refused(err) ? "上限沒有變動。" : "不確定上限有沒有解除，請過一分鐘再按一次「解除上限」。")
+      );
+    }
     return { periodStart: null, resetAt: null, seededSpendUsd: null };
   }
 
-  await setKeyMonthlyBudget({ key: vkey, maxBudgetUsd: usd });
   try {
-    const resetAt = await getKeyBudgetResetAt(vkey);
-    if (!resetAt) throw new Error("閘道設了上限，但沒有回報歸零時間（budget_reset_at 是空的）");
-
-    const periodStart = previousMonthBoundary(resetAt);
-    const spend = await spendOfKeysSince([vkey, ...retiredVkeys], periodStart);
-    if (spend == null) throw new Error("讀不到本期花費（LiteLLM_SpendLogs 查詢失敗）");
-
-    await setKeySpend(vkey, Math.round(spend * 1e6) / 1e6);
-    return { periodStart, resetAt, seededSpendUsd: spend };
+    await setKeyMonthlyBudget({ key: vkey, maxBudgetUsd: usd });
+    return await seedPeriodSpend(vkey, retiredVkeys);
   } catch (err) {
-    let rollback = "上限已還原成套用前的狀態。";
+    const reason = plainReason(err);
     try {
       await setKeyMonthlyBudget({ key: vkey, maxBudgetUsd: previousUsd });
     } catch (e2) {
-      rollback = `**還原也失敗了，要人工處理**：${e2 instanceof Error ? e2.message : String(e2)}`;
+      plainReason(e2);
+      throw new HardLimitError(
+        `${reason}${refused(e2) ? "原本的上限也沒有改回來" : "也不確定原本的上限有沒有改回來"}，所以這個軟體的請求會有被提早擋下的情形。` +
+          `請過一分鐘再按一次「儲存上限」；還是不行的話，請照${CHECK_SERVICES_HELP}做。`
+      );
     }
-    throw new Error(`${err instanceof Error ? err.message : String(err)}　${rollback}`);
+    // 沒回應的那一次，閘道晚幾秒還是會做，會蓋過剛才的還原，所以不能說已經改回去了。
+    if (err instanceof LiteLlmError && !refused(err)) {
+      throw new HardLimitError(
+        `${reason}已經請閘道改回原本的上限，但剛才那次設定有晚幾秒才生效的情形。` +
+          "請過一分鐘重新整理，核對「閘道上的上限」，再按一次「儲存上限」。"
+      );
+    }
+    throw new HardLimitError(`${reason}上限已經改回原本的設定。請過一分鐘再按一次「儲存上限」。`);
   }
+}
+
+/** 把已經有上限的金鑰的計數，改寫成本期實際花費（含換鑰前的舊金鑰）。任何一步讀不到就丟錯，不寫 0。 */
+export async function seedPeriodSpend(
+  vkey: string,
+  retiredVkeys: string[]
+): Promise<{ periodStart: Date; resetAt: Date; seededSpendUsd: number }> {
+  const resetAt = await getKeyBudgetResetAt(vkey);
+  if (!resetAt) throw new HardLimitError("讀不到閘道的每月歸零時間。");
+
+  const periodStart = previousMonthBoundary(resetAt);
+  const spend = await spendOfKeysSince([vkey, ...retiredVkeys], periodStart);
+  if (spend == null) throw new HardLimitError("讀不到這個月已經花掉的金額。");
+
+  await setKeySpend(vkey, Math.round(spend * 1e6) / 1e6);
+  return { periodStart, resetAt, seededSpendUsd: spend };
 }
 
 /**

@@ -64,8 +64,8 @@ function taipeiMidnight(iso: string): Date | null {
 /**
  * 月份邊界＝**台北**的每月 1 日 00:00（2026-09-12 起）。
  *
- * 原本是 UTC 月份，台北要到每月 1 日 08:00 才換月。User 在大屏上看到 app-a
- * 台北 9/1 凌晨的 99 次呼叫被算進 8 月、顯示「閒置」，裁決改成台北時間。
+ * 原本是 UTC 月份，台北要到每月 1 日 08:00 才換月。結果台北 9/1 凌晨的呼叫
+ * 被算進 8 月，那個軟體在 9 月顯示「閒置」，所以改成台北時間。
  * 閘道那一端同步設了 litellm_settings.timezone: Asia/Taipei，每月硬上限在同一個時點歸零。
  */
 function monthBounds(offset: number): { start: Date; end: Date } {

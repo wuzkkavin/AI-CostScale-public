@@ -1,13 +1,18 @@
 /**
  * 閘道啟動時（scripts/litellm-entry.py）會把「金鑰還是佔位值、而且同一個 model_name 底下還有真金鑰」的部署
- * 從載入清單拿掉。金鑰管理頁用「設定檔第 N 筆對到閘道第 N 筆」對照部署，所以這裡要用同一條規則
+ * 從載入清單拿掉。「金鑰與模型」頁用「設定檔第 N 筆對到閘道第 N 筆」對照部署，所以這裡要用同一條規則
  * 預先算出哪些設定檔條目沒有被載入，對照時跳過它們，不然 N 會對錯位。
  *
  * 純函式，不引用其他檔案，方便用 node 直接跑測試（scripts/test-placeholder-pool.mjs）。
  */
 
-/** 範本裡未填金鑰的佔位字是 "placeholder"，尾 4 碼是 "lder"（與 onboarding-core 的 PLACEHOLDER_TAIL 相同）。 */
+/** 範本裡未填金鑰的佔位字是 "placeholder"，尾 4 碼是 "lder"（與 lib/onboarding.ts 的 PLACEHOLDER_TAIL 相同）。 */
 export const PLACEHOLDER_KEY_TAIL = "lder";
+
+/** 尾碼表說這一格還沒填：範本的佔位字，或整格留空。查不到（null、undefined）時不能當成沒填。 */
+export function isPlaceholderTail(tail: string | null | undefined): boolean {
+  return tail === PLACEHOLDER_KEY_TAIL || tail === "";
+}
 
 type PoolEntry = { modelName: string; envName: string | null; isWildcard: boolean };
 

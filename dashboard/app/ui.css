@@ -1,0 +1,694 @@
+/* 共用元件（components/ui）的樣式。用法見 components/ui/README.md。
+ * 顏色與字級只引用 globals.css 的變數。
+ */
+.ui-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── 按鈕 ─────────────────────────── */
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.5rem;
+  padding: 0.4rem 1rem;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: normal;
+  text-align: center;
+  white-space: nowrap;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-btn);
+  color: var(--ink);
+  transition: background-color var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out),
+    filter var(--dur) var(--ease-out);
+}
+.ui-btn:hover {
+  background: var(--paper-3);
+  border-color: var(--muted);
+}
+.ui-btn-sm {
+  min-height: 2rem;
+  padding: 0.25rem 0.7rem;
+}
+.ui-btn-text {
+  border-color: transparent;
+  color: var(--accent-text);
+}
+.ui-btn-text:hover {
+  border-color: transparent;
+}
+.ui-btn-primary {
+  font-weight: 600;
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.ui-btn-primary:hover {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  filter: brightness(1.08);
+}
+.ui-btn-danger {
+  border-color: var(--neg);
+  color: var(--neg-text);
+}
+.ui-btn-danger:hover {
+  background: var(--neg-dim);
+  border-color: var(--neg);
+}
+.ui-btn-danger:not(.ui-btn-sm) {
+  font-weight: 600;
+}
+/* 亮色：主要與危險鈕用實心底白字。表格列內的小型危險鈕維持紅框，避免整排都是紅色塊 */
+:root[data-theme="light"] .ui-btn-primary,
+:root[data-theme="light"] .ui-btn-primary:hover {
+  background: var(--accent-text);
+  border-color: var(--accent-text);
+  color: var(--accent-ink);
+}
+:root[data-theme="light"] .ui-btn-danger:not(.ui-btn-sm),
+:root[data-theme="light"] .ui-btn-danger:not(.ui-btn-sm):hover {
+  background: var(--neg-text);
+  border-color: var(--neg-text);
+  color: var(--accent-ink);
+}
+:root[data-theme="light"] .ui-btn-danger:not(.ui-btn-sm):hover {
+  filter: brightness(1.08);
+}
+.ui-btn:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.55;
+  cursor: not-allowed;
+  filter: none;
+}
+.ui-btn[aria-busy="true"] {
+  cursor: progress;
+}
+.ui-btn-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.ui-btn-reason {
+  max-width: 18rem;
+  font-size: var(--text-sm);
+  color: var(--warn-text);
+  white-space: normal;
+}
+.ui-btn-reason:empty {
+  display: none;
+}
+
+/* ── 訊息框 ───────────────────────── */
+.ui-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-btn);
+  background: var(--paper-3);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ui-notice > svg {
+  flex: none;
+  margin-top: 0.15rem;
+  color: var(--ink-2);
+}
+.ui-notice-body {
+  flex: 1;
+  min-width: 0;
+}
+.ui-notice-title {
+  display: block;
+}
+.ui-notice-action {
+  flex: none;
+  margin-block: -0.2rem;
+}
+/* 手機：按鈕移到文字下方，對齊文字左緣，文字才不會被擠成窄欄。「關閉」這種文字按鈕很窄，留在右邊 */
+@media (max-width: 600px) {
+  .ui-notice {
+    flex-wrap: wrap;
+  }
+  .ui-notice-action:not(:has(> .ui-btn-text)) {
+    flex-basis: 100%;
+    margin-block: 0;
+    padding-left: calc(18px + 0.6rem);
+  }
+}
+.ui-notice-success {
+  border-color: var(--c-free);
+  background: var(--c-free-dim);
+}
+.ui-notice-success > svg {
+  color: var(--c-free-text);
+}
+.ui-notice-warn {
+  border-color: var(--warn);
+  background: var(--warn-dim);
+}
+.ui-notice-warn > svg {
+  color: var(--warn-text);
+}
+.ui-notice-error {
+  border-color: var(--neg);
+  background: var(--neg-dim);
+}
+.ui-notice-error > svg {
+  color: var(--neg-text);
+}
+
+/* ── 欄位 ─────────────────────────── */
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.ui-field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: var(--space-sm);
+  align-items: start;
+}
+.ui-label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+.ui-required {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.ui-control {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.ui-unit {
+  flex: none;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+.ui-input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: 0.45rem 0.7rem;
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  color: var(--ink);
+  background: var(--paper-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-btn);
+  transition: border-color var(--dur) var(--ease-out);
+}
+.ui-input::placeholder {
+  color: var(--muted);
+}
+.ui-input[inputmode] {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+textarea.ui-input {
+  resize: vertical;
+  line-height: 1.6;
+}
+.ui-input:focus {
+  border-color: var(--accent);
+}
+.ui-input[aria-invalid="true"] {
+  border-color: var(--neg);
+}
+.ui-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+.ui-check-row .ui-label {
+  font-weight: 400;
+}
+.ui-check {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin-top: 0.12rem;
+  accent-color: var(--accent-text);
+}
+.ui-hint {
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.ui-field-error {
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--neg-text);
+}
+/* 觸控：按得準；輸入框字級大於 16px，iPhone 點進去才不會自動放大整頁 */
+@media (pointer: coarse) {
+  .ui-btn {
+    min-height: 2.75rem;
+  }
+  .ui-btn-sm {
+    min-height: 2.5rem;
+  }
+  .ui-input {
+    font-size: var(--text-md);
+  }
+}
+
+/* ── 對話框 ───────────────────────── */
+html[data-ui-locked] {
+  overflow: hidden;
+}
+html[data-ui-locked="gutter"] {
+  scrollbar-gutter: stable;
+}
+.ui-dialog {
+  --ui-gap: var(--space-lg);
+  --ui-pad: var(--space-md);
+  position: fixed;
+  inset: 0;
+  width: calc(100% - var(--ui-gap) * 2);
+  height: fit-content;
+  max-width: 34rem;
+  max-height: calc(100vh - var(--ui-gap) * 2);
+  max-height: calc(100dvh - var(--ui-gap) * 2);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--paper-2);
+  box-shadow: var(--shadow-panel);
+  color: var(--ink);
+  font-size: var(--text-base);
+}
+.ui-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.ui-dialog::backdrop {
+  background: var(--scrim);
+}
+.ui-dialog-sm {
+  max-width: 28rem;
+}
+.ui-dialog-lg {
+  max-width: 46rem;
+}
+.ui-dialog-full {
+  --ui-gap: var(--space-xs);
+  max-width: 90rem;
+}
+.ui-dialog-panel {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ui-dialog-head,
+.ui-dialog-foot,
+.ui-dialog-error {
+  flex: none;
+}
+.ui-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--ui-pad);
+  border-bottom: 1px solid var(--rule-soft);
+}
+.ui-dialog-title {
+  min-width: 0;
+  padding-top: 0.1rem;
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 700;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ui-dialog-head .ui-btn {
+  flex: none;
+  margin-right: -0.7rem;
+}
+.ui-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--space-sm) var(--ui-pad);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  line-height: 1.7;
+}
+.ui-dialog-body > * {
+  flex: none;
+}
+.ui-dialog-body:focus {
+  outline: none;
+}
+.ui-dialog-body :is(ul, ol) {
+  padding-left: 1.3rem;
+}
+.ui-dialog-error {
+  max-height: 30vh;
+  overflow-y: auto;
+  padding: var(--space-2xs) var(--ui-pad) var(--space-xs);
+}
+.ui-dialog-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--ui-pad);
+  border-top: 1px solid var(--rule-soft);
+}
+@media (max-width: 600px) {
+  .ui-dialog {
+    --ui-gap: var(--space-xs);
+    --ui-pad: var(--space-sm);
+  }
+  .ui-dialog-foot > * {
+    flex: 1 1 auto;
+  }
+}
+
+/* ── 操作結果提示 ─────────────────── */
+.ui-toasts {
+  position: fixed;
+  right: var(--space-md);
+  bottom: var(--space-md);
+  z-index: 1000;
+  width: min(24rem, calc(100vw - var(--space-sm) * 2));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  pointer-events: none;
+}
+.ui-toast {
+  pointer-events: auto;
+  border-radius: var(--radius-btn);
+  /* 訊息框的底色是半透明的，下面墊一層實色才不會透出頁面文字 */
+  background: var(--paper-2);
+  box-shadow: var(--shadow-panel);
+}
+/* 手機放在上方：主要按鈕與對話框的按鈕列都在下半部 */
+@media (max-width: 600px) {
+  .ui-toasts {
+    top: calc(var(--space-2xs) + env(safe-area-inset-top));
+    right: var(--space-sm);
+    bottom: auto;
+  }
+}
+/* 對話框開著時接在對話框最下面，佔自己的空間，不蓋住標題、欄位與按鈕 */
+.ui-dialog > .ui-toasts {
+  position: static;
+  flex: none;
+  width: auto;
+  max-height: 30vh;
+  max-height: 30dvh;
+  overflow-y: auto;
+  pointer-events: auto;
+}
+.ui-dialog > .ui-toasts:not(:empty) {
+  padding: var(--space-2xs) var(--ui-pad) var(--space-xs);
+  border-top: 1px solid var(--rule-soft);
+}
+.ui-dialog .ui-toast {
+  flex: none;
+  box-shadow: none;
+}
+
+/* ── 資料狀態 ─────────────────────── */
+.ui-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2xs);
+  padding: var(--space-md) 0;
+  font-size: var(--text-sm);
+  line-height: 1.7;
+  text-align: left;
+  white-space: normal;
+}
+.ui-state-title {
+  font-family: var(--font-body);
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.ui-state-error .ui-state-title {
+  color: var(--neg-text);
+}
+.ui-state-body {
+  max-width: 40rem;
+  color: var(--ink-2);
+}
+.ui-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: var(--space-2xs);
+}
+.ui-state-actions .ui-btn {
+  white-space: normal;
+}
+.ui-state-code {
+  margin-top: var(--space-2xs);
+  color: var(--ink-2);
+}
+.ui-state-code code {
+  font-family: var(--font-mono);
+}
+/* 骨架：靜止的色塊，不閃爍。0.2 秒內讀完就完全不出現 */
+.ui-skeleton {
+  gap: var(--space-xs);
+  align-items: stretch;
+  animation: ui-appear 1ms linear 200ms both;
+}
+@keyframes ui-appear {
+  from {
+    visibility: hidden;
+  }
+  to {
+    visibility: visible;
+  }
+}
+.ui-bone {
+  height: 1.1rem;
+  border-radius: 4px;
+  background: var(--rule-soft);
+}
+.ui-bone:nth-of-type(3n + 2) {
+  width: 42%;
+}
+.ui-bone:nth-of-type(3n + 4) {
+  width: 78%;
+}
+
+/* ── 收合區 ───────────────────────── */
+.ui-disclosure {
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius-btn);
+}
+.ui-disclosure > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.8rem;
+  border-radius: var(--radius-btn);
+  font-size: var(--text-base);
+  cursor: pointer;
+  list-style: none;
+}
+.ui-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.ui-disclosure > summary:hover {
+  background: var(--paper-3);
+}
+.ui-disclosure > summary > svg {
+  flex: none;
+  color: var(--ink-2);
+}
+.ui-disclosure[open] > summary > svg {
+  transform: rotate(90deg);
+}
+.ui-disclosure-title {
+  font-weight: 600;
+}
+.ui-disclosure-hint {
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+.ui-disclosure-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0.8rem var(--space-sm);
+}
+
+/* ── 頁面標題列 ───────────────────── */
+.ui-pagehead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+  padding-top: var(--space-md);
+}
+.ui-pagehead-text {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+.ui-pagehead-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem var(--space-xs);
+}
+.ui-pagehead-title {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.ui-pagehead-help {
+  padding: 0.35rem 0;
+  font-size: var(--text-sm);
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.ui-pagehead-desc {
+  max-width: 44rem;
+  margin-top: 0.15rem;
+  font-size: var(--text-base);
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.ui-pagehead-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-xs);
+}
+/* 標題列後面的第一個區塊不再留大空白 */
+.ui-pagehead + section.block {
+  margin-top: var(--space-sm);
+}
+@media (max-width: 600px) {
+  .ui-pagehead {
+    padding-top: var(--space-sm);
+  }
+  .ui-pagehead-actions {
+    flex: 1 1 100%;
+  }
+  .ui-pagehead-actions > * {
+    flex: 1 1 auto;
+  }
+}
+
+/* ── 指令（可以整行複製）──────────── */
+.ui-command {
+  margin: 0.35rem 0 0.5rem;
+}
+.ui-command-label {
+  font-weight: 600;
+  color: var(--ink);
+}
+.ui-command-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 48rem;
+  padding: 0.3rem 0.3rem 0.3rem 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-btn);
+  background: var(--paper);
+}
+.ui-command-line code {
+  white-space: pre-wrap;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.ui-command-line .ui-btn {
+  flex: none;
+}
+.ui-command-fail {
+  color: var(--neg-text);
+}
+
+/* ── 頁籤（每個頁籤是一個網址）───────── */
+.ui-tabs {
+  display: flex;
+  gap: var(--space-2xs);
+  margin-top: var(--space-sm);
+  border-bottom: 1px solid var(--rule);
+}
+.ui-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.9rem;
+  margin-bottom: -1px;
+  font-size: var(--text-base);
+  color: var(--ink-2);
+  white-space: nowrap;
+  border-bottom: 3px solid transparent;
+  border-radius: 4px 4px 0 0;
+  transition: background-color var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out);
+}
+.ui-tabs a:hover {
+  background: var(--paper-3);
+}
+.ui-tabs a:focus-visible {
+  outline-offset: -2px;
+}
+.ui-tabs a[aria-current="page"] {
+  font-weight: 600;
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+@media (max-width: 600px) {
+  .ui-tabs {
+    gap: 0;
+  }
+  .ui-tabs a {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 0 0.4rem;
+  }
+}

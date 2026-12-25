@@ -1,7 +1,7 @@
 # One-time setup for a new computer (2026-08-22 rewrite for the CostScale board).
 # Writes the two per-user config files and installs the silent auto-sync task.
 # Easiest use: drag your PROJECTS ROOT folder onto setup-pc.bat (passes the path here),
-# then paste the push token when asked.
+# then type the dashboard address and paste the push token when asked.
 #
 # What the old version got wrong on a fresh PC (all fixed here):
 #   - task pointed at hardcoded C:\apphub-helper (broken at any other install path)
@@ -14,7 +14,7 @@
 param([string]$Root = "", [string]$Url = "")
 
 # Your CostScale dashboard address (the AUTH_URL in the server's .env).
-# Can also come from the COSTSCALE_BOARD_URL user environment variable.
+# Can also come from the COSTSCALE_BOARD_URL environment variable (this window first, then the user setting).
 $newPath = "/api/board/push"
 
 if (-not $Root) {
@@ -23,10 +23,11 @@ if (-not $Root) {
 $Root = $Root.Trim('"').Trim()
 if (-not (Test-Path -LiteralPath $Root)) { Write-Host "[FAIL] folder not found: $Root"; exit 1 }
 
+if (-not $Url) { $Url = $env:COSTSCALE_BOARD_URL }
 if (-not $Url) { $Url = [Environment]::GetEnvironmentVariable('COSTSCALE_BOARD_URL', 'User') }
 if (-not $Url) { $Url = Read-Host "CostScale dashboard address (e.g. https://cost.example.com)" }
 $newUrl = $Url.Trim().TrimEnd('/')
-if ($newUrl -notmatch '^https?://') { Write-Host "[FAIL] address must start with https:// : $newUrl"; exit 1 }
+if ($newUrl -notmatch '^https?://') { Write-Host "[FAIL] address must start with https:// (or http://) : $newUrl"; exit 1 }
 
 $tok = Read-Host "Board push token (BOARD_PUSH_TOKEN from the CostScale server)"
 if (-not $tok) { Write-Host "[FAIL] token is empty"; exit 1 }

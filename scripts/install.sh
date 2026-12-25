@@ -534,7 +534,9 @@ collect_answers() {
 
   # 先看既有 .env
   local cur_url cur_gw cur_mail cur_gid cur_gsec cur_gem
-  cur_url=$(env_get AUTH_URL); cur_gw=$(env_get GATEWAY_PUBLIC_URL)
+  cur_url=$(env_get AUTH_URL); cur_gw=$(env_get PUBLIC_GATEWAY_URL)
+  # 舊版寫進 .env 的欄位名是 GATEWAY_PUBLIC_URL：新欄位還沒填時沿用舊值，不重問
+  if is_unset "$cur_gw"; then cur_gw=$(env_get GATEWAY_PUBLIC_URL); fi
   cur_mail=$(env_get AUTH_ALLOWED_EMAILS)
   cur_gid=$(env_get AUTH_GOOGLE_ID); cur_gsec=$(env_get AUTH_GOOGLE_SECRET)
   cur_gem=$(env_get GEMINI_FREE_KEY_1)
@@ -846,7 +848,7 @@ build_env() {
   fi
 
   env_fill AUTH_URL "https://${DASH_DOMAIN}"
-  env_fill GATEWAY_PUBLIC_URL "https://${GW_DOMAIN}"
+  env_fill PUBLIC_GATEWAY_URL "https://${GW_DOMAIN}"
   # 白名單：全新的 .env 一定寫入你的答案（舊版範本的預設值 you@example.com 不算你填的）；既有 .env 只補空值
   if [ -n "$ALLOWED_EMAILS" ]; then
     if [ "$NEW_ENV" -eq 1 ] || ! env_has AUTH_ALLOWED_EMAILS || mail_unset "$(env_get AUTH_ALLOWED_EMAILS)"; then
@@ -940,7 +942,7 @@ start_stack() {
       break
     fi
     if [ "$attempt" -lt 3 ]; then
-      say "  第 ${attempt} 次啟動失敗。建置時要連 fonts.googleapis.com 下載字型，偶爾會失敗，10 秒後自動重試。"
+      say "  第 ${attempt} 次啟動失敗。建置時要從網路下載套件，網路不穩時會失敗，10 秒後自動重試。"
       sleep 10
     fi
   done
@@ -1283,7 +1285,7 @@ setup_nginx() {
 cron_block() {
   cat <<EOF
 $CRON_BEGIN
-# 儀表板「新增／移除上游金鑰」的佇列：每分鐘套用一次
+# 儀表板新增金鑰、換模型、改單價的佇列：每分鐘套用一次
 * * * * * python3 /opt/costscale/scripts/apply-upstream-key.py >> /var/log/costscale-upstream-key.log 2>&1
 # 閘道看門狗：不健康時自動重啟
 */3 * * * * /opt/costscale/scripts/watchdog-litellm.sh
@@ -1291,6 +1293,8 @@ $CRON_BEGIN
 5 * * * * /opt/costscale/scripts/check-budgets.sh >> /var/log/costscale-budgets.log 2>&1
 # 匯率（台幣顯示用）與訂閱月費入帳。每小時跑，匯率每天只抓一次，同一天重跑不會重複入帳
 20 * * * * /opt/costscale/scripts/run-fx-fetch.sh >> /var/log/costscale-fx.log 2>&1
+# 供應商的模型清單與停用日：每 6 小時抓一次，「金鑰與模型」頁換模型時要用
+10 */6 * * * python3 /opt/costscale/scripts/fetch-upstream-models.py >> /var/log/costscale-models.log 2>&1
 $CRON_END
 EOF
 }
@@ -1305,7 +1309,7 @@ install_cron() {
   # 標記區塊之外若已有同樣的排程（手動照 INSTALL.md 第 7 節貼過），提醒但不動
   local outside
   outside=$(awk -v b="$CRON_BEGIN" -v e="$CRON_END" '$0==b{skip=1;next} $0==e{skip=0;next} !skip{print}' "$cur")
-  if printf '%s\n' "$outside" | grep -v '^[[:space:]]*#' | grep -q '/opt/costscale/scripts/\(apply-upstream-key.py\|watchdog-litellm.sh\|check-budgets.sh\|run-fx-fetch.sh\)'; then
+  if printf '%s\n' "$outside" | grep -v '^[[:space:]]*#' | grep -q '/opt/costscale/scripts/\(apply-upstream-key.py\|watchdog-litellm.sh\|check-budgets.sh\|run-fx-fetch.sh\|fetch-upstream-models.py\)'; then
     warn "crontab 標記區塊以外已經有同樣的 costscale 排程（可能是手動貼過），會重複執行。請執行 crontab -e 刪掉標記區塊以外的重複行。"
   fi
 
@@ -1336,7 +1340,7 @@ check() { # check <說明> <指令...>
 
 env_required_ok() {
   local k bad=""
-  for k in DB_PASSWORD LITELLM_MASTER_KEY AUTH_SECRET AUTH_URL GATEWAY_PUBLIC_URL ALERT_CRON_TOKEN OTEL_INGEST_TOKEN BRIDGE_TOKEN; do
+  for k in DB_PASSWORD LITELLM_MASTER_KEY AUTH_SECRET AUTH_URL PUBLIC_GATEWAY_URL ALERT_CRON_TOKEN OTEL_INGEST_TOKEN BRIDGE_TOKEN; do
     if is_unset "$(env_get "$k")"; then
       bad="$bad $k"
     fi
@@ -1445,7 +1449,7 @@ final_summary() {
   fi
   if [ "$gem_pending" -eq 1 ]; then
     say ""
-    say "還沒有任何 AI 供應商金鑰：到儀表板「金鑰管理 → 新增上游金鑰」加一把，或編輯 .env 的 GEMINI_FREE_KEY_1 後執行 ${COMPOSE_STR} up -d。"
+    say "還沒有任何 AI 供應商金鑰：到儀表板「金鑰與模型 → 新增供應商金鑰」加一把，或編輯 .env 的 GEMINI_FREE_KEY_1 後執行 ${COMPOSE_STR} up -d。"
   fi
   if [ "${#WARNINGS[@]}" -gt 0 ]; then
     say ""
@@ -1480,9 +1484,9 @@ final_summary() {
     say "     忘記密碼或想換密碼：在主機上重跑 bash ${APP_DIR}/scripts/set-admin-password.sh，再執行 ${COMPOSE_STR} up -d dashboard（只重建儀表板，不會動到閘道）。"
     n=$((n + 1))
   fi
-  say "  ${n}. 儀表板 →「應用程式」→「新增軟體」，取個名字，複製只顯示一次的虛擬金鑰（sk- 開頭）。"
+  say "  ${n}. 儀表板 →「軟體」→「新增軟體」，取個名字，複製只顯示一次的金鑰（sk- 開頭）。"
   n=$((n + 1))
-  say "  ${n}. 用那把金鑰打一次閘道，確認有回答（macOS、Linux、Git Bash 用這一行；Windows PowerShell 用的指令在儀表板總覽的上手清單第 3 步，或 INSTALL.md 第 8 節）："
+  say "  ${n}. 用那把金鑰打一次閘道，確認有回答（macOS、Linux、Git Bash 用這一行；Windows PowerShell 用的指令在儀表板總覽的「開始使用」第 3 步，或 INSTALL.md 第 8 節）："
   say "     curl -s https://${GW_DOMAIN}/v1/chat/completions -H \"Authorization: Bearer sk-你的虛擬金鑰\" -H \"Content-Type: application/json\" -d '{\"model\":\"gemini-flash-free\",\"messages\":[{\"role\":\"user\",\"content\":\"Introduce yourself in one sentence, in Traditional Chinese.\"}]}'"
   n=$((n + 1))
   say "  ${n}. 回儀表板「總覽」，幾秒內會看到這一筆呼叫與花費。"

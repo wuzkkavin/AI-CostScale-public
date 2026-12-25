@@ -1,0 +1,384 @@
+/* 「軟體」頁專用樣式。共用元件的樣式在 app/ui.css。 */
+
+/* ── 清單：每個軟體一列，窄的時候變成卡片 ── */
+.apps-sum {
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+.apps-head,
+.apps-row {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 2.1fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.8fr)
+    4rem;
+  column-gap: var(--space-sm);
+}
+.apps-head {
+  margin-top: var(--space-xs);
+  padding: 0 var(--space-xs) 0.5rem;
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+.apps-list {
+  list-style: none;
+  margin-bottom: var(--space-sm);
+}
+.apps-item {
+  border-bottom: 1px solid var(--rule-soft);
+}
+.apps-row {
+  align-items: start;
+  padding: var(--space-xs);
+}
+.apps-open > .apps-row {
+  background: var(--paper-3);
+}
+.apps-name {
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.apps-cell {
+  min-width: 0;
+  font-size: var(--text-sm);
+  line-height: 1.7;
+}
+.apps-cell small {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+.apps-amt {
+  font-family: var(--font-mono);
+  font-size: var(--text-base);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.apps-more {
+  justify-self: end;
+}
+/* 寬的時候欄名在表頭，格子裡的欄名只給螢幕閱讀器 */
+@media (min-width: 901px) {
+  .apps-k {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .apps-c-wide {
+    grid-column: 3 / 7;
+  }
+}
+@media (max-width: 900px) {
+  .apps-head {
+    display: none;
+  }
+  .apps-list {
+    border-top: 1px solid var(--rule);
+    margin-top: var(--space-xs);
+  }
+  .apps-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      "name name more"
+      "spend limit limit"
+      "status models subs";
+    row-gap: var(--space-2xs);
+  }
+  .apps-name {
+    grid-area: name;
+  }
+  .apps-more {
+    grid-area: more;
+  }
+  .apps-c-spend {
+    grid-area: spend;
+  }
+  .apps-c-limit {
+    grid-area: limit;
+  }
+  .apps-c-status {
+    grid-area: status;
+  }
+  .apps-c-models {
+    grid-area: models;
+  }
+  .apps-c-subs {
+    grid-area: subs;
+  }
+  .apps-c-wide {
+    grid-column: 2 / 4;
+    align-self: end;
+  }
+  .apps-k {
+    display: block;
+    color: var(--muted);
+  }
+}
+@media (max-width: 600px) {
+  .apps-row {
+    padding-inline: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "name more"
+      "spend status"
+      "limit limit"
+      "models subs";
+  }
+  .apps-open > .apps-row {
+    background: none;
+  }
+  .apps-c-wide {
+    grid-column: 1 / 3;
+  }
+  /* 次要的兩格欄名與內容放同一行，卡片才不會太長 */
+  .apps-c-models,
+  .apps-c-subs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+  }
+}
+
+/* 狀態：色塊加文字，不只靠顏色 */
+.apps-status::before {
+  content: "";
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.4rem;
+  border-radius: 2px;
+  background: currentColor;
+}
+.apps-ok {
+  color: var(--c-free-text);
+}
+.apps-warn {
+  color: var(--warn-text);
+}
+.apps-error {
+  color: var(--neg-text);
+}
+.apps-track {
+  display: block;
+  height: 6px;
+  max-width: 14rem;
+  margin: 0.25rem 0;
+  border-radius: 3px;
+  background: var(--rule);
+  overflow: hidden;
+}
+.apps-track i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.apps-track .apps-near {
+  background: var(--warn);
+}
+.apps-track .apps-full {
+  background: var(--neg);
+}
+
+/* 未歸戶：左緣紅線與文字之間留空 */
+.apps-unowned > .apps-row {
+  padding-inline: var(--space-xs);
+  background: var(--crit-dim);
+  box-shadow: inset 3px 0 0 var(--crit);
+}
+.apps-unowned .apps-name {
+  color: var(--crit-text);
+}
+
+/* ── 詳細 ── */
+.apps-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-xs) var(--space-md);
+  font-size: var(--text-sm);
+  line-height: 1.7;
+}
+.apps-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr));
+  gap: var(--space-md) var(--space-lg);
+}
+.apps-groups > section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+.apps-groups .ui-disclosure {
+  align-self: stretch;
+}
+.apps-groups h4 {
+  align-self: stretch;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--rule-soft);
+  font-size: var(--text-base);
+}
+.apps-groups dl {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 0.15rem var(--space-xs);
+}
+.apps-groups dt {
+  color: var(--ink-2);
+}
+.apps-groups dd {
+  overflow-wrap: anywhere;
+}
+.apps-unread {
+  color: var(--muted);
+}
+.apps-hint {
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.apps-raw summary {
+  cursor: pointer;
+}
+.apps-mono {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+.apps-names {
+  list-style: none;
+}
+.apps-names li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2xs);
+}
+.apps-names span,
+.apps-archived span {
+  color: var(--ink-2);
+}
+.apps-archived {
+  list-style: none;
+  font-size: var(--text-sm);
+}
+.apps-archived li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.2rem var(--space-sm);
+  padding: var(--space-2xs) 0;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.apps-archived li:last-child {
+  border-bottom: none;
+}
+.apps-archived div > * {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.apps-lines {
+  padding-left: 1.2rem;
+}
+/* 顯示區要一直在，讀屏軟體才會念；沒有內容時不佔空間 */
+.apps-resync > [aria-live]:not(:empty) {
+  margin-bottom: var(--space-sm);
+}
+.panel > .ui-disclosure + .ui-disclosure {
+  margin-top: var(--space-2xs);
+}
+
+/* ── 對話框裡的內容 ── */
+.apps-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs);
+  font-size: var(--text-sm);
+}
+.apps-toggle[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  font-weight: 700;
+}
+/* 清單上方的提示要跟下面的文字隔開 */
+.apps-sum:not(:first-child) {
+  margin-top: var(--space-sm);
+}
+.apps-limit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+/* 欄位右邊的換算金額：固定留寬，打字時輸入框才不會忽寬忽窄 */
+.apps-limit .ui-input + .ui-unit {
+  min-width: 7.5rem;
+  color: var(--ink);
+  font-weight: 700;
+}
+.apps-models {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+  gap: var(--space-xs) var(--space-sm);
+  min-width: 0;
+  border: none;
+}
+.apps-models legend {
+  width: 100%;
+  margin-bottom: var(--space-2xs);
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--rule-soft);
+  font-weight: 600;
+}
+.apps-models legend span {
+  margin-left: var(--space-2xs);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.apps-subs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+:is(.apps-models, .apps-subs) .ui-hint {
+  padding-left: 1.75rem;
+}
+.apps-code {
+  display: block;
+  padding: var(--space-xs);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-btn);
+  background: var(--paper-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.apps-key,
+.apps-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.apps-step h3 {
+  font-size: var(--text-base);
+}
+.apps-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs);
+}
+.apps-copy-fail {
+  font-size: var(--text-sm);
+  color: var(--neg-text);
+}

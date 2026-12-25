@@ -1,7 +1,7 @@
 -- 訂閱剩餘額度（2026-08-21）
 --
 -- 為什麼需要這張表：quota_pools 那套是給「API 金鑰的每日請求數」用的，
--- 上限要 User 自己填（第二十四節）。訂閱不一樣——上游會直接告訴你用掉幾 %，
+-- 上限要使用者自己填。訂閱不一樣——上游會直接告訴你用掉幾 %，
 -- 不需要任何人手填，所以另立一張，不要硬塞進 quota_pools。
 --
 -- 資料由橋接代查後經 SSH 隧道給 VPS 取用，來源依供應商而異（見下方 provider 欄註解）。
@@ -11,7 +11,7 @@
 -- 本表只存最新一筆。歷史軌跡與燃燒速率在 15-sub-usage-history.sql（2026-08-22 加）。
 
 CREATE TABLE IF NOT EXISTS costscale.sub_usage (
-  -- 三家都有（2026-08-22 補齊，見全紀錄 C-5 與第三十五節）：
+  -- 三家都有：
   --   codex       —— ChatGPT 的 wham/usage 端點。
   --   antigravity —— agy 的 /usage 斜線指令，print 模式會回結構化 JSON 且不花 token。
   --                  它有兩組配額：Gemini 群組是 sub-gemini 打的池，
@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS costscale.sub_usage (
 );
 
 COMMENT ON TABLE costscale.sub_usage IS
-  '訂閱的剩餘額度，上游直接回報，不需 User 手填上限。只存最新值。';
+  '訂閱的剩餘額度，上游直接回報，不需使用者手填上限。只存最新值。';
 COMMENT ON COLUMN costscale.sub_usage.window_label IS
   '額度視窗名稱，由 limit_window_seconds 換算，不可依 primary/secondary 位置推斷。';
 COMMENT ON COLUMN costscale.sub_usage.fetched_at IS

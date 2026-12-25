@@ -21,7 +21,7 @@ agy 啟動
   → 黑窗是這一層開的
 ```
 
-第八十一節寫「每 15 分鐘一次機會、實際頻率更低」，原因在這裡：
+先前估計「每 15 分鐘一次機會、實際頻率更低」，原因在這裡：
 **機會＝那一趟的更新檢查到期了沒有**，不是隨機。
 
 `AgyWindowProbe`（每 50 毫秒列舉可見的最上層視窗）：
@@ -78,7 +78,7 @@ csc /nologo /target:exe /platform:anycpu /r:System.Management.dll /out:AgyWindow
 | `HiddenDesktopLauncher.cs` | 隱藏桌面包裝本體。**沒有被引用**，留作紀錄 |
 | `ConsoleSpawner.cs` | 假的 agy：用 `CreateProcess` ＋ `CREATE_NEW_CONSOLE` 開窗 |
 
-## 五、量測紀律（照第八十一節，這次又踩到一次）
+## 五、量測紀律
 
 - **`conhost` 出現不等於有視窗。** 要判斷有沒有閃，只能 `EnumWindows` ＋
   `IsWindowVisible`，看類別是不是 `ConsoleWindowClass`。掃行程只能給候選。

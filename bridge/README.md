@@ -23,7 +23,7 @@ curl -H "Authorization: Bearer $BRIDGE_TOKEN" -H "Content-Type: application/json
 實測 40.6 秒、2.7 MB PNG、1198×1313。四件事要先知道：
 
 1. **不能指定模型。** 內建工具不公開影像模型名稱，所以拿不到 `gpt-image-2`。
-   要指定模型就得用 API 金鑰，那條路不經橋接（2026-08-21 User 裁決不做）。
+   要指定模型就得用 API 金鑰，那條路不經橋接（設計決定不做）。
 2. **不能控制尺寸。** 要求 1024×1024 會回 1254×1254。帶 `size` 直接回 400，
    不會默默忽略——默默忽略會讓呼叫端以為拿到了指定尺寸。
 3. **只回 `b64_json`，只支援 `n=1`。** 橋接沒有對外網址可以放圖；
@@ -152,7 +152,7 @@ node server.js
    打爆會連你自己在用的 CLI 一起被擋。
 4. **prompt 一律走 stdin，不放 argv。** Windows 上這些 CLI 是 `.cmd` 包裝，
    Node 直接 spawn 會 EINVAL，只能 `shell: true`——而 shell 模式下 argv 會被
-   cmd.exe 再解析一次。app-b 要摘要的是外部新聞內容，那是不可信輸入。
+   cmd.exe 再解析一次。專案送進來的內容常常來自外部網頁，那是不可信輸入。
 
 ## 已知限制
 

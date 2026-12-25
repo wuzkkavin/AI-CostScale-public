@@ -2,109 +2,85 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Button, ButtonLink, Dialog, DialogClose, useConfirm, useToast } from "@/components/ui";
+import RestartNotice from "./RestartNotice";
+import UsageUnknownNotice from "./UsageUnknownNotice";
+import { queueChange } from "./queue";
 
 /**
- * 移除上游金鑰（2026-09-09）。
- *
- * 為什麼補這個：2026-09-07 做了「新增上游金鑰」，卻只做了新增。
- * 然後我請 User 去停用其中三把舊金鑰——**畫面上根本沒有停用或刪除的入口**，
- * 他的回覆是「你說可以停，但網頁沒有設計介面讓我停用或刪除阿」。
- * 只有單向入口的管理介面，等於把後半段工作丟回給人用 ssh 做。
- *
- * 這顆按鈕做的事：把這把金鑰從 `litellm-config.yaml` 的輪替裡拿掉，
- * 並把 `.env` 那一行改成註解。**值留著**，按錯救得回來——
- * 真正要作廢是去供應商後台停用那把金鑰，那件事只有人做得到。
- *
- * 走的路徑跟新增完全一樣（spool → 主機端 cron），理由見 /api/upstream-keys。
+ * 移除供應商金鑰：閘道不再使用它，主機上的那一行改成註解，內容留著。
+ * 走的路徑跟新增一樣（排進佇列，由主機端套用），理由見 /api/upstream-keys。
  */
-
 export default function RemoveUpstreamKeyClient({
   envName,
   tail,
   modelNames,
-  blockedReason,
+  blocked,
+  usageUnknown,
 }: {
   envName: string;
   tail: string | null;
   modelNames: string[];
-  blockedReason: string | null;
+  /** 不能移除的原因。按鈕照樣能按，按下去說明原因。 */
+  blocked: { reason: string; link?: { href: string; label: string } } | null;
+  /** 看不到這把金鑰的用量，確認視窗要先講。 */
+  usageUnknown: boolean;
 }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [asking, setAsking] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const confirm = useConfirm();
+  const toast = useToast();
+  const [explain, setExplain] = useState(false);
 
-  function start() {
-    setMsg(null);
-    // 擋下來的原因要「講出來」，不是把按鈕變灰。
-    // 停用的按鈕不會告訴人為什麼——2026-09-07 已經用這個方式錯過一次。
-    if (blockedReason) return setErr(blockedReason);
-    setErr(null);
-    setAsking(true);
+  async function remove() {
+    const done = await confirm({
+      title: `移除 ${envName}${tail ? `（尾碼 ${tail}）` : ""}？`,
+      body: (
+        <>
+          {usageUnknown ? <UsageUnknownNotice /> : null}
+          <p>閘道不再使用這把金鑰。{modelNames.join("、")} 會改用剩下的金鑰，軟體那邊不用改。</p>
+          <p>
+            金鑰內容會留在主機上，按錯可以救回來。要讓它真正作廢，請在移除完成後，到供應商的後台停用；順序反過來會出現時好時壞的失敗。
+          </p>
+          <RestartNotice />
+        </>
+      ),
+      confirmLabel: "移除金鑰",
+      danger: true,
+      action: () => queueChange({ op: "remove", envVar: envName }),
+    });
+    if (!done) return;
+    toast.success(`${envName} 的移除已排隊等候套用。結果看「套用紀錄」。`);
+    router.refresh();
   }
-
-  async function confirm() {
-    setBusy(true);
-    setErr(null);
-    try {
-      const res = await fetch("/api/upstream-keys", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ op: "remove", envVar: envName }),
-      });
-      const d = await res.json();
-      if (!res.ok) {
-        setErr(d.error ?? `送出失敗（${res.status}）`);
-        return;
-      }
-      setAsking(false);
-      setMsg(d.message ?? "已排入佇列");
-      router.refresh();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (msg) return <span className="key-remove-note">{msg}</span>;
 
   return (
-    <div className="key-remove">
-      {asking ? (
-        <>
-          {/* 不用 .microlabel：它是 text-transform: uppercase 的標籤樣式，
-              套在句子上會把模型名與檔名整個轉成大寫（GEMINI-FLASH-FREE、.ENV）。
-              這是一句話，不是一個標籤。 */}
-          <div className="key-remove-note">
-            要把 <code>{envName}</code>
-            {tail ? <code className="key-tail">…{tail}</code> : null} 移出{" "}
-            {modelNames.join("、")} 的輪替？套用時閘道會重啟數秒。
-            <br />
-            <code>.env</code> 那一行會改成註解、值留著，按錯可以救回來。
-            金鑰本身要作廢，還是得去供應商後台停用。
-          </div>
-          <div className="key-remove-row">
-            <button className="btn-primary btn-danger" type="button" onClick={confirm} disabled={busy}>
-              {busy ? "送出中…" : "確定移除"}
-            </button>
-            <button
-              className="btn-ghost"
-              type="button"
-              onClick={() => setAsking(false)}
-              disabled={busy}
-            >
-              取消
-            </button>
-          </div>
-        </>
-      ) : (
-        <button className="btn-ghost" type="button" onClick={start}>
-          移除
-        </button>
-      )}
-      {err ? <div className="form-error">{err}</div> : null}
-    </div>
+    <>
+      <Button
+        size="sm"
+        variant="danger"
+        aria-label={`移除 ${envName}`}
+        onClick={() => {
+          if (blocked) setExplain(true);
+          else void remove();
+        }}
+      >
+        移除
+      </Button>
+      {explain && blocked ? (
+        <Dialog
+          title={`現在不能移除 ${envName}`}
+          size="sm"
+          onClose={() => setExplain(false)}
+          footer={
+            <>
+              {blocked.link ? <ButtonLink href={blocked.link.href}>{blocked.link.label}</ButtonLink> : null}
+              <DialogClose autoFocus>知道了</DialogClose>
+            </>
+          }
+        >
+          <p>{blocked.reason}</p>
+        </Dialog>
+      ) : null}
+    </>
   );
 }

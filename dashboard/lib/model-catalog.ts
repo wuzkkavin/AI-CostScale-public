@@ -2,7 +2,7 @@
  * 模型對照表的資料來源（2026-11-20）。
  *
  * 起因：專案端填的是我們自己取的名稱（gemini-fast、gemini-flash-paid、gemini-studio-paid…），
- * User：「管理員不一定會記著這模型到底是什麼，然後 AI CostScale 裡面的金鑰、訂閱也都看不出來」。
+ * 使用者回饋：「管理員不一定會記著這模型到底是什麼，然後 AI CostScale 裡面的金鑰、訂閱也都看不出來」。
  * 當天實際狀況是同一支 gemini-3.8-flash 有四個名稱，差別只在走哪條通道、錢記在哪個帳號，
  * 而畫面上沒有任何一處把這件事並排列出來。
  *
@@ -67,13 +67,14 @@ export async function getModelCatalog(): Promise<ModelCatalog> {
   // 同一個名稱可以有很多筆（每把金鑰一筆），先收成一列。
   const byName = new Map<
     string,
-    { backend: string; provider: string; pricing: PricingType; isWildcard: boolean; envs: Set<string>; project: string | null; n: number }
+    { backend: string; provider: string; pricing: PricingType; isWildcard: boolean; envs: Set<string>; filled: Set<string>; project: string | null; n: number }
   >();
   for (const e of entries) {
     const cur = byName.get(e.modelName);
     if (cur) {
       cur.n += 1;
       if (e.envName) cur.envs.add(e.envName);
+      if (e.envName && !e.unfilled) cur.filled.add(e.envName);
       continue;
     }
     byName.set(e.modelName, {
@@ -82,6 +83,7 @@ export async function getModelCatalog(): Promise<ModelCatalog> {
       pricing: e.pricing,
       isWildcard: e.isWildcard,
       envs: new Set(e.envName ? [e.envName] : []),
+      filled: new Set(e.envName && !e.unfilled ? [e.envName] : []),
       project: e.vertexProject,
       n: 1,
     });
@@ -102,18 +104,27 @@ export async function getModelCatalog(): Promise<ModelCatalog> {
   const rows: ModelCatalogRow[] = [];
   for (const [name, v] of byName) {
     const isBridge = v.provider === "訂閱橋接";
-    const account = v.project
-      ? (projectLabels[v.project] ?? `專案 ${v.project}`)
-      : isBridge
-        ? "訂閱帳號"
-        : v.envs.size > 0
-          ? `${v.envs.size} 把金鑰`
-          : "—";
+    const account =
+      v.project === ""
+        ? "專案還沒設定"
+        : v.project
+          ? (projectLabels[v.project] ?? `專案 ${v.project}`)
+          : isBridge
+            ? "訂閱帳號"
+            : v.filled.size > 0
+              ? `${v.filled.size} 把金鑰`
+              : v.envs.size > 0
+                ? "還沒填金鑰"
+                : "—";
     const sameAs = v.isWildcard ? [] : (bySig.get(sig(v)) ?? []).filter((n) => n !== name).sort();
     // 下拉選單的說明：名稱與實際模型相同時不重複寫一次。
     const parts = [
       v.backend !== name && !isBridge ? v.backend : null,
-      v.project ? `${v.provider}（${projectLabels[v.project] ?? v.project}）` : v.provider,
+      v.project === ""
+        ? `${v.provider}（專案還沒設定）`
+        : v.project
+          ? `${v.provider}（${projectLabels[v.project] ?? v.project}）`
+          : v.provider,
       PRICING_TEXT[v.pricing],
     ].filter(Boolean);
     rows.push({
@@ -123,7 +134,7 @@ export async function getModelCatalog(): Promise<ModelCatalog> {
       provider: v.provider,
       account,
       pricing: v.pricing,
-      keyCount: v.envs.size,
+      keyCount: v.filled.size,
       isWildcard: v.isWildcard,
       sameAs,
       calls: calls ? (calls[name] ?? { ok: 0, fail: 0 }) : null,

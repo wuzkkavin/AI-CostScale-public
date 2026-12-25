@@ -7,9 +7,9 @@
 // 由 ~/.gemini/antigravity-cli/last_check.timestamp 的**修改時間**決定。
 // 所以在叫 agy 之前把那個時間戳蓋成「現在」，agy 就不會去檢查更新，
 // 也就不會有孫行程、不會有窗。呼叫結束後把原本的時間戳還原，
-// User 自己互動使用 agy 時該更新照樣更新。
+// 使用者自己互動使用 agy 時該更新照樣更新。
 //
-// 量法照第八十一節：只認「可見的最上層視窗」且類別是 ConsoleWindowClass。
+// 量法：只認「可見的最上層視窗」且類別是 ConsoleWindowClass。
 // 掃行程只能給候選，不能給結論——所以行程與視窗兩邊都記。
 //
 // 用法：AgyWindowProbe.exe <輪數> <force|guard>
@@ -169,7 +169,7 @@ public static class AgyWindowProbe
 
             if (mode == "guard" && haveStamp)
             {
-                // 還原原本的時間戳：User 自己互動用 agy 時，該更新照樣更新。
+                // 還原原本的時間戳：使用者自己互動用 agy 時，該更新照樣更新。
                 try { File.SetLastWriteTime(stamp, original); }
                 catch (Exception ex) { Console.WriteLine("  還原時間戳失敗：" + ex.Message); }
             }

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
+import { defaultCustomRange } from "@/lib/channels-date";
 
 const OPTIONS = [
   { value: "this", label: "本月" },
@@ -11,21 +12,17 @@ const OPTIONS = [
 /**
  * 會依日期參數改變內容的頁面（2026-08-26）。
  *
- * 這個選單掛在頁首、每一頁都看得到，但**只有這些頁面真的會讀它**。
+ * 這個選單掛在頁首的導覽列右側，但**只有這些頁面真的會讀它**。
  * 在其他頁面按下去，網址會變、按鈕會亮，畫面上的數字卻一動也不動——
- * User 回報的「日期無反應」有一半是這個。
+ * 使用者回報的「日期無反應」有一半是這個。
  *
  * 名單放在選單自己身上而不是散到各頁：「哪些頁面吃這個參數」是選單的事，
  * 散出去會漏掉新頁面。
  */
-const RANGE_AWARE = ["/billing", "/channels", "/apps", "/projects"];
+const RANGE_AWARE = ["/usage", "/apps", "/projects"];
 
 /** 與 lib/range.ts 的 MAX_DAYS 一致。改一邊記得改另一邊。 */
 const MAX_DAYS = 366;
-
-function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 export default function DateRangeSeg() {
   const router = useRouter();
@@ -39,8 +36,8 @@ export default function DateRangeSeg() {
   const current = isCustom ? "custom" : searchParams.get("range") === "last" ? "last" : "this";
 
   const [open, setOpen] = useState(false);
-  const [from, setFrom] = useState(qsFrom || todayISO().slice(0, 8) + "01");
-  const [to, setTo] = useState(qsTo || todayISO());
+  const [from, setFrom] = useState(qsFrom || defaultCustomRange(new Date()).from);
+  const [to, setTo] = useState(qsTo || defaultCustomRange(new Date()).to);
   const [error, setError] = useState<string | null>(null);
 
   // 面板打開時點到外面就收起來。不加這個的話，選完日期再去按別的東西，
@@ -74,6 +71,7 @@ export default function DateRangeSeg() {
     // 否則 from/to 還在，解析器會繼續當成自訂區間。
     params.delete("from");
     params.delete("to");
+    params.delete("page"); // 換了期間，原本的頁碼沒有意義
     if (value === "this") params.delete("range");
     else params.set("range", value);
     setOpen(false);
@@ -98,6 +96,7 @@ export default function DateRangeSeg() {
     setError(null);
     const params = new URLSearchParams(searchParams.toString());
     params.delete("range");
+    params.delete("page");
     params.set("from", from);
     params.set("to", to);
     setOpen(false);

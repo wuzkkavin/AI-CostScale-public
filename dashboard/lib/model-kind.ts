@@ -1,5 +1,5 @@
 /**
- * 閘道部署名稱的分類（2026-09-21，User：「模型是否該分類，因為有的模型是文字、有的是語音、
+ * 閘道部署名稱的分類（2026-09-21，使用者回饋：「模型是否該分類，因為有的模型是文字、有的是語音、
  * 有的是圖片、混和，都不一樣，使用者不一定清楚該用什麼模型」）。
  *
  * 跟 `lib/upstream-models.ts` 的分類不同的是：那邊分的是**供應商型錄**，有模態欄位可用；
@@ -14,8 +14,8 @@ export type ModelKind = (typeof KIND_ORDER)[number];
 
 /** 一句話說明這一類是幹嘛的，給不熟模型的人看。 */
 export const KIND_HINT: Record<string, string> = {
-  文字: "寫字、問答、寫程式。大部分專案要的是這一類",
-  生圖: "產生圖片。收費方式與文字模型不同，通常貴很多",
+  文字: "寫字、問答、寫程式。多數軟體要的是這一類",
+  生圖: "產生圖片。收費方式與文字模型不同，單價較高",
   語音: "語音轉文字（聽寫）或文字轉語音（朗讀）",
   影片: "產生或讀影片",
   嵌入: "把文字轉成向量，做搜尋與比對用，不會回話",
@@ -29,8 +29,8 @@ export function kindOfDeployment(name: string): ModelKind {
   if (n.includes("embedding") || n.includes("embed")) return "嵌入";
   if (n.includes("transcribe") || n.includes("whisper") || n.includes("tts") || n.includes("live"))
     return "語音";
-  if (n.includes("veo") || n.includes("video")) return "影片";
-  if (n.includes("image") || n.includes("imagen")) return "生圖";
+  if (n.includes("veo") || n.includes("video") || n.includes("sora")) return "影片";
+  if (/image|banana|dall-e/.test(n)) return "生圖";
   if (n.includes("*")) return "其他"; // 萬用部署不是具體型號
   if (n.includes("guard") || n.includes("moderation") || n.includes("rerank")) return "其他";
   return "文字";

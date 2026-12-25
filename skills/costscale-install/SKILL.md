@@ -33,10 +33,10 @@ description: 帶使用者一步一步安裝自架的 AI CostScale（LiteLLM 閘�
 | 1 | `docker compose version` 要 v2.24.4 以上，否則覆寫檔的 `!override` 會報錯 |
 | 3 | `AUTH_URL` 結尾不要斜線；每個 token 各自產生，不要共用；`AUTH_SECRET`、各個 token 不能留範本值（`change-me` 開頭），`AUTH_SECRET` 還至少要 32 個字元，否則儀表板會拒絕所有登入 |
 | 4（選用） | OAuth 重新導向 URI 是 `<AUTH_URL>/api/auth/callback/google`，要完全一致 |
-| 5 | `spool/upstream-keys` 要 `chown 1001`，否則「新增上游金鑰」會失敗 |
-| 7 | `apply-upstream-key.py` 的每分鐘排程一定要裝，儀表板的金鑰管理靠它 |
-| 9 | 橋接的 `BRIDGE_TOKEN` 兩邊要一模一樣；SSH 必須免密碼（`ssh -o BatchMode=yes <主機> echo ok` 要印 `ok`）；設完 Windows 環境變數要開新的 PowerShell 視窗 |
-| 12 | 更新版本時 `db/init/` 的新 SQL 檔不會自動執行，要手動套用 |
+| 5 | `spool/upstream-keys` 要 `chown 1001`，否則「新增供應商金鑰」會失敗 |
+| 7 | `apply-upstream-key.py` 的每分鐘排程一定要裝，儀表板的「金鑰與模型」靠它 |
+| 9 | 橋接的 `BRIDGE_TOKEN` 兩邊要一模一樣；裝好之後 `.env` 填 `BRIDGE_CONFIGURED=1`；SSH 必須免密碼（`ssh -o BatchMode=yes <主機> echo ok` 要印 `ok`）；設完 Windows 環境變數要開新的 PowerShell 視窗 |
+| 12 | 更新版本時 `db/init/` 的新 SQL 檔不會自動執行，要先備份，再執行 `bash scripts/migrate.sh up`；`litellm-config.yaml` 是使用者自己的檔，不要蓋掉 |
 
 ## 訂閱橋接的服務條款提醒
 
@@ -49,6 +49,6 @@ description: 帶使用者一步一步安裝自架的 AI CostScale（LiteLLM 閘�
 - 儀表板網址、閘道網址
 - 裝了哪幾節、跳過哪幾節
 - 哪些排程已裝
-- 測試金鑰要不要撤銷（儀表板「應用程式」頁）
+- 測試金鑰要不要撤銷（儀表板「軟體」頁）
 
 出問題時先查 `INSTALL.md` 第 13 節的對照表。

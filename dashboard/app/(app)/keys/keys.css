@@ -1,0 +1,447 @@
+/* 「金鑰與模型」頁專用樣式。components/ModelCatalogPanel.tsx 也用這一份。 */
+
+/* ── 文字 ─────────────────────────── */
+/* 全站沒有 code 的預設字型，不指定會掉到瀏覽器的 monospace（中文 Windows 是細明體） */
+:is(.keys-table, .keys-todo, .keys-avail, .keys-pick) code,
+code.keys-code {
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+}
+.keys-hint {
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.keys-muted,
+.keys-idle {
+  color: var(--ink-2);
+}
+.keys-ok,
+.keys-pay-free {
+  color: var(--c-free-text);
+}
+.keys-warn,
+table.keys-table td small.keys-warn {
+  color: var(--warn-text);
+}
+.keys-bad {
+  color: var(--crit-text);
+}
+[class^="keys-pay-"] {
+  white-space: nowrap;
+}
+.keys-pay-payg {
+  color: var(--accent-text);
+}
+.keys-pay-subscription {
+  color: var(--c-sub-text);
+}
+/* 日期、金額、次數各自不拆行 */
+.keys-date {
+  white-space: nowrap;
+}
+/* 卡片版面很長，給一個跳到模型的捷徑；桌機不需要 */
+.keys-jump {
+  display: none;
+  margin-left: 0.5em;
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+#models,
+#free-quota {
+  scroll-margin-top: 7rem;
+}
+.keys-gap {
+  margin-top: var(--space-sm);
+}
+.keys-notice,
+.keys-todo {
+  margin-bottom: var(--space-sm);
+}
+.keys-local h3 {
+  margin-top: var(--space-sm);
+  font-size: var(--text-base);
+}
+.keys-local ol {
+  padding-left: 1.4rem;
+}
+.keys-local p,
+.keys-local li {
+  max-width: 48rem;
+  margin-top: 0.35rem;
+  overflow-wrap: anywhere;
+}
+.keys-stack,
+.keys-queue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.keys-queue {
+  margin-top: var(--space-sm);
+}
+.keys-read {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2xs);
+}
+.keys-more summary {
+  width: fit-content;
+  padding: 0.2rem 0;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+
+/* ── 搜尋模型 ─────────────────────── */
+.keys-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.4rem var(--space-xs);
+  margin-bottom: var(--space-sm);
+}
+.keys-search .ui-field {
+  flex: 0 1 22rem;
+}
+.keys-search > .keys-hint {
+  padding-bottom: 0.5rem;
+}
+
+/* ── 表格 ─────────────────────────── */
+table.keys-table :is(td, th) {
+  vertical-align: top;
+}
+table.keys-table th {
+  text-transform: none;
+  letter-spacing: normal;
+  font-family: var(--font-body);
+  color: var(--ink-2);
+}
+table.keys-table td {
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+table.keys-table :is(td + td, th + th) {
+  padding-left: var(--space-sm);
+}
+table.keys-table td small {
+  margin-top: 0;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+}
+table.keys-table td small:is(:not([class]), .keys-fold),
+table.keys-table td small.keys-date:not(.keys-bad) {
+  color: var(--ink-2);
+}
+table.keys-table .t-name code:first-child {
+  overflow-wrap: anywhere;
+}
+table.keys-table .key-tail {
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+table.keys-table td.keys-act {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
+}
+.keys-act .ui-btn + .ui-btn,
+.keys-act .ui-btn-wrap + .ui-btn {
+  margin-left: 0.35rem;
+}
+table.keys-table .rankbar {
+  max-width: 10rem;
+}
+table.keys-table tr.keys-group td {
+  padding-top: var(--space-sm);
+  color: var(--ink-2);
+}
+.keys-group strong {
+  margin-right: 0.8em;
+  color: var(--ink);
+}
+
+/* ── 要處理的模型 ─────────────────── */
+.keys-todo ul {
+  list-style: none;
+}
+.keys-todo li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem var(--space-sm);
+  padding: 0.35rem 0;
+}
+.keys-todo-act {
+  display: inline-flex;
+  gap: 0.35rem;
+}
+
+/* ── 可以換的模型 ─────────────────── */
+.keys-pick {
+  position: relative;
+  max-height: 17rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-btn);
+}
+.keys-pick-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.5rem 0.7rem;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  cursor: pointer;
+}
+.keys-pick-row + .keys-pick-row {
+  border-top: 1px solid var(--rule-soft);
+}
+.keys-pick-row:hover {
+  background: var(--paper-3);
+}
+.keys-pick-row input {
+  flex: none;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin-top: 0.25rem;
+  accent-color: var(--accent-text);
+}
+.keys-pick-row small {
+  margin-left: 0.6em;
+  font-size: var(--text-sm);
+}
+.keys-pick-row small:not(.keys-bad) {
+  color: var(--ink-2);
+}
+.keys-pick-now {
+  background: var(--accent-dim);
+  cursor: default;
+}
+
+/* ── 每把金鑰能用的模型 ───────────── */
+.keys-avail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.2rem;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+.keys-avail li {
+  overflow-wrap: anywhere;
+}
+.keys-avail small {
+  margin-left: 0.4em;
+  font-size: var(--text-xs);
+}
+.keys-avail small:not(.keys-bad) {
+  color: var(--ink-2);
+}
+.keys-used code {
+  font-weight: 700;
+}
+
+/* 「詳細」只在平板與手機出現 */
+.keys-table td.keys-toggle {
+  display: none;
+}
+.keys-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 0 0 0.3rem;
+  border: none;
+  background: none;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.keys-toggle button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+/* ── 平板以下：一列變一張卡片，不必橫捲 ── */
+@media (max-width: 900px) {
+  .keys-jump {
+    display: inline-block;
+  }
+  .table-scroll table.keys-table,
+  .table-scroll table.keys-table tbody {
+    display: block;
+  }
+  .table-scroll table.keys-table thead {
+    display: none;
+  }
+  .table-scroll table.keys-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0.15rem var(--space-xs);
+    padding: var(--space-xs) 0;
+    border-bottom: 1px solid var(--rule-soft);
+  }
+  .table-scroll table.keys-table tr:last-child {
+    border-bottom: none;
+  }
+  .table-scroll table.keys-table tr td:is(td, .t-name, :first-child):not(:empty) {
+    min-width: 0;
+    padding: 0;
+    border: none;
+  }
+  .table-scroll table.keys-table td:empty {
+    display: none;
+  }
+  .table-scroll table.keys-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: var(--text-xs);
+    color: var(--ink-2);
+  }
+  .table-scroll table.keys-table .keys-group td {
+    grid-column: 1 / -1;
+  }
+  /* 名稱與按鈕同一行 */
+  .table-scroll table.keys-table td.t-name {
+    grid-column: 1 / -2;
+    grid-row: 1;
+  }
+  .table-scroll table.keys-table td.keys-act {
+    grid-column: -2 / -1;
+    grid-row: 1;
+    justify-self: end;
+    width: auto;
+  }
+}
+/* 每個欄位一行，標籤在左、內容在右 */
+@media (max-width: 900px) {
+  .table-scroll table.keys-table td[data-label] {
+    grid-column: 1 / -1;
+  }
+  .table-scroll table.keys-table tr td[data-label]:is(td, .t-name, :first-child):not(:empty) {
+    padding-left: 6.5rem;
+  }
+  .table-scroll table.keys-table td[data-label]::before {
+    float: left;
+    width: 6rem;
+    margin-left: -6.5rem;
+    line-height: calc(var(--text-sm) * 1.6);
+  }
+  .table-scroll table.keys-table td[data-label] small {
+    display: inline;
+    margin-left: 0.5em;
+  }
+  .keys-models td[data-label] br {
+    display: none;
+  }
+  .table-scroll table.keys-table .keys-row {
+    padding: 0.4rem 0;
+  }
+  .table-scroll table.keys-table .keys-group {
+    padding: 0.6rem 0 0.4rem;
+  }
+  .table-scroll table.keys-table .keys-group td {
+    padding-top: 0;
+  }
+  .table-scroll table.keys-table .keys-row td.t-name {
+    grid-column: 1;
+  }
+  .table-scroll table.keys-table .keys-row td[data-label]:is(:nth-child(2), :nth-child(3)) {
+    grid-column: 1;
+  }
+  .table-scroll table.keys-table .keys-row td.keys-toggle {
+    display: block;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    min-width: 0;
+  }
+  .table-scroll table.keys-table .keys-row td.keys-act {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    justify-self: start;
+    padding-top: 0.4rem;
+  }
+  .keys-row .keys-act .ui-btn,
+  .keys-todo-act .ui-btn {
+    min-width: 4.5rem;
+    min-height: 2.75rem;
+  }
+  .keys-more summary {
+    padding: 0.7rem 0;
+  }
+
+  /* 收合：兩行並排。金鑰是「名稱、供應商｜狀態」，模型是「名稱、實際模型｜誰付錢」。
+     有問題的欄位（沒有單價、快停用、已下架…）不收，照樣一欄一行列在下面。 */
+  .table-scroll table.keys-table .keys-row[data-open="false"] .keys-fold:is(td, small, code, span) {
+    display: none;
+  }
+  .table-scroll table.keys-table .keys-row[data-open="false"] {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: 0.4rem;
+  }
+  .table-scroll table.keys-table .keys-row[data-open="false"] td.keys-toggle {
+    grid-column: 3;
+  }
+  .table-scroll table.keys-list .keys-row[data-open="false"] td.t-name {
+    grid-row: 1 / span 2;
+  }
+  .table-scroll table.keys-list .keys-row[data-open="false"] td:nth-child(2),
+  .table-scroll table.keys-models .keys-row[data-open="false"] td:nth-child(3) {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    text-align: right;
+  }
+  /* 付費方式在上、供應商在下，跟左邊的名稱與實際模型同高，不多佔一行 */
+  .table-scroll table.keys-models .keys-row[data-open="false"] td:nth-child(3) small {
+    display: block;
+    margin-left: 0;
+  }
+  .table-scroll table.keys-list .keys-row[data-open="false"] td:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+  .table-scroll table.keys-table .keys-row[data-open="false"] td.keys-lead:is(td, :first-child):not(:empty) {
+    padding-left: 0;
+  }
+  .table-scroll table.keys-table .keys-row[data-open="false"] td.keys-lead::before {
+    content: none;
+  }
+}
+@media (max-width: 600px) {
+  .keys-search {
+    position: relative;
+  }
+  .keys-search .ui-field {
+    flex-basis: 100%;
+  }
+  /* 筆數放在標題同一行的右邊 */
+  .keys-search > .keys-hint {
+    position: absolute;
+    top: 0;
+    right: 0;
+    padding-bottom: 0;
+  }
+}
+.keys-gap + .ui-disclosure {
+  margin-top: var(--space-xs);
+}
+.keys-off {
+  list-style: none;
+}
+.keys-off li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  padding: var(--space-2xs) 0;
+}
+.keys-off small {
+  display: block;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}

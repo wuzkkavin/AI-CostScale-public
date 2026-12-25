@@ -8,6 +8,8 @@
  * 看得到隧道的真實死活。
  */
 
+import { badStatus, connectFailure } from "@/lib/connect-problem";
+
 const BRIDGE_URL = process.env.BRIDGE_HEALTH_URL || "http://10.87.213.1:8788/health";
 // 沿用 compose 已經傳進來的 LITELLM_BASE_URL，不要另外發明一個環境變數名。
 const LITELLM_URL = process.env.LITELLM_BASE_URL || "http://litellm:4000";
@@ -35,7 +37,7 @@ export async function getBridgeStatus(): Promise<BridgeStatus> {
     const ctl = AbortSignal.timeout(6000);
     const r = await fetch(BRIDGE_URL, { cache: "no-store", signal: ctl });
     if (!r.ok) {
-      return { reachable: false, error: `橋接回 HTTP ${r.status}`, running: null, queued: null, providers: [], checkedAt };
+      return { reachable: false, error: `橋接${badStatus(r.status)}。`, running: null, queued: null, providers: [], checkedAt };
     }
     const j = (await r.json()) as Record<string, unknown>;
     const raw = (j.providers ?? {}) as Record<string, Record<string, unknown>>;
@@ -55,8 +57,8 @@ export async function getBridgeStatus(): Promise<BridgeStatus> {
       checkedAt,
     };
   } catch (err) {
-    // 逾時與連線被拒都走這裡。訊息要留著——「不通」兩個字看不出是哪一種。
-    const msg = err instanceof Error ? err.message : String(err);
+    // 逾時與連線被拒都走這裡。要分開講——「不通」兩個字看不出是哪一種。
+    const msg = connectFailure("橋接", "routing bridge", err);
     return { reachable: false, error: msg, running: null, queued: null, providers: [], checkedAt };
   }
 }
@@ -115,7 +117,7 @@ export async function getRoutingInfo(): Promise<RoutingInfo> {
       signal: AbortSignal.timeout(10000),
     });
     if (!r.ok) {
-      return { ok: false, error: `閘道回 HTTP ${r.status}`, strategy: "", groups: [], totalDeployments: 0 };
+      return { ok: false, error: `閘道${badStatus(r.status)}。`, strategy: "", groups: [], totalDeployments: 0 };
     }
     const j = (await r.json()) as { data?: unknown[] };
     const items = Array.isArray(j.data) ? j.data : [];
@@ -148,7 +150,7 @@ export async function getRoutingInfo(): Promise<RoutingInfo> {
       totalDeployments: items.length,
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = connectFailure("閘道", "routing gateway", err);
     return { ok: false, error: msg, strategy: "", groups: [], totalDeployments: 0 };
   }
 }

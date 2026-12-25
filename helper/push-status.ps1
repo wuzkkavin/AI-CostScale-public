@@ -13,8 +13,16 @@ param([string]$ProjectDir = ".")
 
 function Fail($m) { Write-Host "[FAIL] $m"; exit 1 }
 
+# Printed when there is nowhere to send to. There is no built-in default address.
+function Show-SetupHelp {
+  Write-Host "Nothing was sent. Tell this computer where your board is, in either way:"
+  Write-Host "  1. Run setup-pc.bat (it asks for the dashboard address and the push token), or"
+  Write-Host "  2. Copy push-config.example.json to %USERPROFILE%\.apphub-push.json,"
+  Write-Host "     then replace url with your dashboard address and token with BOARD_PUSH_TOKEN."
+}
+
 $cfgPath = Join-Path $env:USERPROFILE ".apphub-push.json"
-if (-not (Test-Path $cfgPath)) { Fail "Config not found: $cfgPath (copy push-config.example.json there and fill it in)" }
+if (-not (Test-Path $cfgPath)) { Show-SetupHelp; Fail "Config not found: $cfgPath" }
 try { $cfg = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Fail "Config is not valid JSON: $cfgPath" }
 
 # Normalize config into a target list (new "targets" array, or legacy url/token pair).
@@ -29,7 +37,7 @@ if ($cfg.targets) {
 } elseif ($cfg.url -and $cfg.token) {
   $targets += [pscustomobject]@{ Url = $cfg.url; Path = "/api/push"; Token = $cfg.token }
 }
-if ($targets.Count -eq 0) { Fail "Config has no usable target (need targets[] with url+token, or legacy url/token)" }
+if ($targets.Count -eq 0) { Show-SetupHelp; Fail "Config has no usable target (need targets[] with url+token, or legacy url/token): $cfgPath" }
 
 $statusPath = Join-Path $ProjectDir "doc/status.json"
 if (-not (Test-Path $statusPath)) { Fail "No doc/status.json in $ProjectDir  (let your AI generate it first, then re-run)" }

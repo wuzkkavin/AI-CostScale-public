@@ -1,6 +1,6 @@
 # AI CostScale Dashboard
 
-AI 用量與成本管理中心，Next.js App Router + TypeScript。Phase 1：閘道與儀表板骨架。
+AI 用量與成本管理中心，Next.js App Router + TypeScript。
 
 ## 本機開發
 
@@ -58,10 +58,12 @@ docker run -p 3000:3000 --env-file ../.env ai-costscale-dashboard
 
 ## 目錄結構重點
 
-- `app/globals.css`：設計系統 token 與元件樣式（深色「琥珀鑄場」／亮色「湛藍商務」），對照專案根目錄 `design.md` 與 `design/theme-E-琥珀鑄場.html`。
+- `app/globals.css`：設計系統 token 與元件樣式（深色「琥珀鑄場」／亮色「湛藍商務」），共用元件的用法看 `components/ui/README.md`。
 - `app/(app)/`：登入後的七個主要頁面，共用 `components/AppShell.tsx` 版面。
 - `app/login/`：登入頁（未套用 AppShell）。
 - `app/api/`：管理 API 與 OTLP 接收端點。
-- `lib/db.ts`：PostgreSQL 查詢層，所有查詢對資料庫不可用都會降級為空結果。
+- `lib/db.ts`：PostgreSQL 查詢的入口，實作依領域放在 `lib/db/`。讀取失敗時畫面會寫「暫時讀不到」，不會顯示成 0。
+- `content/manual.md`：儀表板「說明」頁的唯一內容來源，截圖在 `public/manual-img/`。
+- `tests/`：`npm test`。資料庫測試要設 `TEST_DATABASE_URL`（PostgreSQL 16），沒設就略過。
 - `lib/litellm.ts`：LiteLLM 管理 API 包裝（簽發／撤銷虛擬金鑰）。
 - `proxy.ts`：Next.js 16 的 `middleware.js` 已重新命名為 `proxy.js`，此檔沿用新慣例，負責 session 導轉（`AUTH_DISABLED=1` 時放行）。

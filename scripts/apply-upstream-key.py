@@ -49,7 +49,7 @@ CFG_PATH = os.path.join(ROOT, "litellm-config.yaml")
 COMPOSE = ["docker", "compose", "-f", os.path.join(ROOT, "docker-compose.yml"),
            "-f", os.path.join(ROOT, "docker-compose.vps.yml")]
 # **是 4400 不是 4000。** docker-compose.vps.yml 把閘道發佈在 127.0.0.1:4400；
-# 主機的 4000 是 app-a 的網站（單頁式，任何 GET 都回 200 HTML）。
+# 主機的 4000 不一定是閘道，也會是別的網站（單頁式網站任何 GET 都回 200 HTML）。
 # 2026-09-07 到 09-10 這裡寫的是 4000，於是「重啟後驗證、失敗就回滾」
 # 一直在檢查 app-a，**從來沒有真正驗過閘道**——9/7 的回滾測試用的是
 # COSTSCALE_FORCE_FAIL，所以沒抓到。2026-09-10 做硬上限的端到端時，
@@ -108,7 +108,7 @@ def env_pairs():
     """回「設定檔真的有引用」的那些環境變數的 變數名→值。只在記憶體用。
 
     **不要用「值長什麼樣」來判斷是不是金鑰。** 第一版寫死
-    `AIza`／`sk-`／`gsk_` 開頭，結果 User 2026-09-07 新建的兩把 Google 金鑰是
+    `AIza`／`sk-`／`gsk_` 開頭，結果 2026-09 之後新建的 Google 金鑰是
     `AQ.A` 開頭（AI Studio 換過格式），整批被漏掉、尾碼表上看不到。
     改成從 `litellm-config.yaml` 反查 `os.environ/XXX`——
     **閘道要用哪些變數，設定檔自己就寫著，不必猜。**
@@ -159,7 +159,7 @@ def write_tails():
     """把每一把金鑰的尾 4 碼寫給儀表板看。
 
     為什麼要有這個：儀表板沒有掛 `.env`（刻意的），所以它只知道變數名、
-    不知道那把金鑰長什麼樣。User 的回饋是
+    不知道那把金鑰長什麼樣。使用者的回饋是
     「每一組金鑰都沒有出現尾碼，也不知道哪支是哪支，他說失敗我也沒辦法知道要換哪支」——
     要去 Google 後台停用一把，得先認得出是哪一把，而人認的是尾碼。
 
@@ -175,6 +175,23 @@ def write_tails():
         os.chmod(p, 0o644)
     except Exception as e:
         log("寫 _tails.json 失敗：%s" % e)
+
+
+def is_boundary(lines, i):
+    """這一行是不是上一筆條目的結尾：下一個同層條目、頂層的鍵，或後面那一段的標題註解。
+
+    註解要往下看：`  # ══ Vertex AI ══` 屬於後面那一段；但註解底下還接著縮排更深的內容時，
+    它只是夾在條目中間的備註。當成結尾的話，條目會被切成兩半，後半段會接到前一筆去（2026-12-23）。
+    """
+    ln = lines[i]
+    if re.match(r"^  - ", ln) or re.match(r"^[^\s#]", ln):
+        return True
+    if not re.match(r"^ {0,3}#", ln):
+        return False
+    for nxt in lines[i + 1:]:
+        if nxt.strip() and not nxt.lstrip().startswith("#"):
+            return not re.match(r"^ {4}", nxt)
+    return True
 
 
 def find_last_entry_of_group(lines, model_name):
@@ -195,10 +212,8 @@ def find_last_entry_of_group(lines, model_name):
         if ln.strip() == "":
             j += 1
             continue
-        # 下一個同層條目、縮排回到頂層，或**區段標題註解**。
-        # 註解也要當邊界：`  # ══ Vertex AI ══` 這種分隔線屬於後面那一段，
-        # 不是前一筆的尾巴。少了這一條，移除時會把後面那段的標題一起刪掉。
-        if re.match(r"^  - ", ln) or re.match(r"^[^\s#]", ln) or re.match(r"^ {0,3}#", ln):
+        # 註解也要當邊界，少了這一條，移除時會把後面那段的標題一起刪掉。
+        if is_boundary(lines, j):
             break
         j += 1
     # 把結尾的空行留在下一塊
@@ -241,6 +256,9 @@ def find_entries_by_env(lines, env_var):
     hits = []
     for i, ln in enumerate(lines):
         s = ln.strip()
+        # 註解掉的行（含停用的模型）不算。算進去的話，往上找開頭會找到前一筆還在用的，刪錯。
+        if s.startswith("#"):
+            continue
         if "api_key" in s and s.endswith(target):
             hits.append(i)
 
@@ -257,7 +275,7 @@ def find_entries_by_env(lines, env_var):
             if ln.strip() == "":
                 end += 1
                 continue
-            if re.match(r"^  - ", ln) or re.match(r"^[^\s#]", ln) or re.match(r"^ {0,3}#", ln):
+            if is_boundary(lines, end):
                 break
             end += 1
         # 把緊鄰的空行一起帶走，不要留下越刪越多的空白
@@ -333,7 +351,7 @@ def restart_gateway():
     改了它不算服務定義變動，於是 compose 回 up-to-date、容器動都沒動，
     新設定完全沒生效。
 
-    實際後果：User 在畫面上把 gemini-studio-paid 換成 3.5-flash，
+    實際後果：使用者在畫面上把 gemini-studio-paid 換成 3.5-flash，
     套用後的驗證發現閘道仍指向 2.5-flash，於是整批回滾——
     他看到的是「改完切頁回來又恢復了」。
 
@@ -369,7 +387,7 @@ def find_entries_by_group(lines, model_name):
             if x.strip() == "":
                 end += 1
                 continue
-            if re.match(r"^  - ", x) or re.match(r"^[^\s#]", x) or re.match(r"^ {0,3}#", x):
+            if is_boundary(lines, end):
                 break
             end += 1
         spans.append((i, end))
@@ -511,7 +529,7 @@ def set_price_lines(lines, spans, in_cost, out_cost):
 def process_price(req_id, req):
     """替某個部署填自訂單價（2026-09-21）。
 
-    起因（User）：「C6 沒看到可以填價格的地方」。
+    起因：「C6 沒看到可以填價格的地方」。
     LiteLLM 內建的價目表涵蓋大多數公開模型，但**自架模型與剛出的型號沒有**，
     那時花費會記成 0——對一個以「看得到花多少錢」為賣點的東西，記 0 比記錯更糟，
     因為它看起來很正常。
@@ -715,6 +733,196 @@ def process_retarget(req_id, req):
         write_status(req_id, "failed", msg, {"modelName": model_name, "backendModel": backend})
 
 
+# 停用模型時加在每一行最前面。儀表板的 lib/keys-disabled.ts 用同一個字串認。
+DISABLED_PREFIX = "#~off "
+MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,79}$")
+
+
+def disabled_body(line):
+    """停用的行拿掉前綴之後的內容；不是停用的行回 None。空行的前綴會被編輯器去掉行尾空白，也要認。"""
+    if line.startswith(DISABLED_PREFIX):
+        return line[len(DISABLED_PREFIX):]
+    return "\n" if line.rstrip() == DISABLED_PREFIX.rstrip() else None
+
+
+def find_disabled_blocks(lines, model_name):
+    """某個模型被停用的條目 [(起, 迄)]。一筆從停用的「- model_name:」開始，到下一筆或沒有前綴的行為止。"""
+    spans = []
+    start = None
+    for i in range(len(lines) + 1):
+        body = disabled_body(lines[i]) if i < len(lines) else None
+        head = model_name_of([body], 0) if body is not None else None
+        if start is not None and (body is None or head):
+            spans.append((start, i))
+            start = None
+        if head == model_name:
+            start = i
+    return spans
+
+
+def gateway_model_names():
+    """閘道現在有哪些模型名稱。問不到回 None，不能當成一個都沒有。"""
+    if NO_RESTART:
+        return None
+    key = env_pairs_all().get("LITELLM_MASTER_KEY")
+    if not key:
+        return None
+    r = subprocess.run(["curl", "-s", "-m", "10", GATEWAY + "/model/info",
+                        "-H", "Authorization: Bearer " + key],
+                       capture_output=True, text=True)
+    try:
+        data = json.loads(r.stdout)["data"]
+    except Exception:
+        return None
+    return {m.get("model_name") for m in data}
+
+
+def mentions(node, name):
+    """設定的某一段裡，有沒有任何一個鍵或值剛好等於這個名稱。"""
+    if isinstance(node, dict):
+        return any(k == name or mentions(v, name) for k, v in node.items())
+    if isinstance(node, list):
+        return any(mentions(v, name) for v in node)
+    return node == name
+
+
+def backends_in(lines, spans):
+    """這幾筆條目打的實際模型。"""
+    found = re.findall(r"^\s+model:\s*['\"]?([^'\"\s]+)", "".join(
+        (disabled_body(ln) or "") if ln.startswith("#") else ln for s, e in spans for ln in lines[s:e]), re.M)
+    return set(found)
+
+
+def split_config(yaml, text, name):
+    """設定的內容 → (名稱是 name 的筆數, 其餘全部)。其餘的用來確認沒有動到別人。"""
+    doc = yaml.safe_load(text) or {}
+    models = doc.get("model_list") or []
+    rest = dict(doc, model_list=[m for m in models if m.get("model_name") != name])
+    return len(models) - len(rest["model_list"]), rest
+
+
+def process_toggle(req_id, req, enable):
+    """停用或重新啟用一個模型名稱（2026-12-23）。
+
+    停用是把設定檔那幾段逐行加上註解前綴，不刪除，原地留著，所以啟用能一字不差地還原。
+    """
+    word = "啟用" if enable else "停用"
+    name = str(req.get("modelName") or "").strip()
+    extra = {"modelName": name}
+    if not MODEL_RE.match(name):
+        write_status(req_id, "failed", "模型名稱不合法：%s" % name)
+        return
+    # 沒有它就沒辦法確認「備援有沒有用到」與「有沒有動到別的模型」，寧可不做。
+    try:
+        import yaml
+    except ImportError:
+        write_status(req_id, "failed",
+                     "主機缺少檢查設定檔的套件，沒有改動。在主機執行 sudo apt install python3-yaml 之後再送一次。", extra)
+        return
+    with open(CFG_PATH, encoding="utf-8") as f:
+        lines = f.readlines()
+    try:
+        _count, rest = split_config(yaml, "".join(lines), name)
+    except Exception as e:
+        write_status(req_id, "failed", "設定檔現在就讀不出來，沒有改動：%s" % e, extra)
+        return
+    live = find_entries_by_group(lines, name)
+    off = find_disabled_blocks(lines, name)
+    note = ""
+
+    if enable:
+        if not off:
+            write_status(req_id, "failed", "%s 沒有被停用，不用啟用。" % name, extra)
+            return
+        # 停用期間有人用同一個名稱開了別的模型：放回來會兩家輪流打，計價也不同。
+        if live and not backends_in(lines, off) <= backends_in(lines, live):
+            write_status(req_id, "failed",
+                         "現在已經有另一個也叫 %s 的模型，實際打的不是同一個。先在「模型」把那一個換成同一個模型，再啟用這一個。" % name, extra)
+            return
+        # 停用期間移除過的金鑰，啟用後只會一直失敗，所以那幾筆留著不開。
+        ready, missing = [], []
+        for start, end in off:
+            envs = re.findall(r"os\.environ/([A-Z][A-Z0-9_]*)", "".join(lines[start:end]))
+            gone = [e for e in envs if not env_has(e)]
+            missing += gone
+            if not gone:
+                ready.append((start, end))
+        if not ready:
+            write_status(req_id, "failed",
+                         "%s 用的金鑰（%s）已經移除，啟用之後打不通。請改用「新增供應商金鑰」建立。"
+                         % (name, "、".join(sorted(set(missing)))), extra)
+            return
+        if missing:
+            note = "金鑰 %s 已經移除，沒有放回來。" % "、".join(sorted(set(missing)))
+        spans = ready
+        want = len(live) + len(ready)
+    else:
+        if not live:
+            write_status(req_id, "failed",
+                         "%s 本來就停用了。" % name if off else "設定檔裡沒有叫 %s 的模型。" % name, extra)
+            return
+        others = [i for i, ln in enumerate(lines)
+                  if re.match(r"^  - model_name:", ln) and model_name_of(lines, i) != name]
+        if not others:
+            write_status(req_id, "failed", "%s 是最後一個模型，停用之後閘道就沒有東西可用了。" % name, extra)
+            return
+        if any(mentions(rest.get(k), name) for k in ("router_settings", "litellm_settings")):
+            write_status(req_id, "failed",
+                         "設定檔的 router_settings 或 litellm_settings 還有用到 %s（備援或別名），"
+                         "要先在主機上改掉才能停用。" % name, extra)
+            return
+        # 條目後面的空行不算在內
+        spans = []
+        for start, end in live:
+            while lines[end - 1].strip() == "":
+                end -= 1
+            spans.append((start, end))
+        want = 0
+
+    for start, end in spans:
+        for i in range(start, end):
+            # 停用時中間的空行也要加，還原時才接得起來
+            lines[i] = disabled_body(lines[i]) if enable else DISABLED_PREFIX + lines[i]
+    # 寫進去之前先確認：這個模型的筆數對，其他設定一個字都沒變。
+    try:
+        got, after = split_config(yaml, "".join(lines), name)
+        if got != want:
+            raise ValueError("筆數不對（%d ≠ %d）" % (got, want))
+        if after != rest:
+            raise ValueError("會動到別的設定")
+    except Exception as e:
+        write_status(req_id, "failed",
+                     "設定檔裡 %s 那一段的寫法比較特別，沒辦法自動%s，沒有改動。請在主機上手動改。原因：%s" % (name, word, e), extra)
+        return
+
+    cfg_bak = backup(CFG_PATH)
+    log("[%s] %s模型 %s（%d 筆）備份：%s" % (req_id, word, name, len(spans), os.path.basename(cfg_bak)))
+    try:
+        with open(CFG_PATH, "w", encoding="utf-8") as f:
+            f.writelines(lines)
+
+        log("[%s] 重啟閘道…" % req_id)
+        restart_gateway()
+        if not gateway_ok():
+            raise RuntimeError("閘道重啟後 90 秒內沒有回到健康狀態")
+        names = gateway_model_names()
+        if names is not None and (name in names) != enable:
+            raise RuntimeError("閘道重啟後設定沒有生效")
+
+        write_status(req_id, "applied", "已%s %s 並重啟閘道。%s" % (word, name, note), extra)
+        log("[%s] %s成功：%s" % (req_id, word, name))
+    except Exception as e:
+        log("[%s] %s失敗，回滾：%s" % (req_id, word, e))
+        try:
+            shutil.copy2(cfg_bak, CFG_PATH)
+            restart_gateway()
+            ok = gateway_ok()
+            msg = "%s失敗已回滾（閘道%s）：%s" % (word, "已恢復" if ok else "**仍不健康，要人工處理**", e)
+        except Exception as e2:
+            msg = "%s失敗且回滾也失敗，要人工處理：%s ／ 回滾錯誤：%s" % (word, e, e2)
+        write_status(req_id, "failed", msg, extra)
+
+
 def process_remove(req_id, req):
     """把一把金鑰移出輪替：設定檔刪掉那一筆條目，`.env` 那一行改成註解。
 
@@ -732,8 +940,10 @@ def process_remove(req_id, req):
         lines = f.readlines()
     spans = find_entries_by_env(lines, env_var)
     if not spans:
+        parked = any((disabled_body(ln) or "").strip() == "api_key: os.environ/%s" % env_var for ln in lines)
         write_status(req_id, "failed",
-                     "設定檔裡沒有掛 %s 的條目，沒有東西可以移除。" % env_var,
+                     ("%s 只用在已停用的模型，不能在畫面上移除，現在也沒有軟體用得到它。要作廢，請到供應商後台停用這把金鑰。" if parked
+                      else "設定檔裡沒有掛 %s 的條目，沒有東西可以移除。") % env_var,
                      {"envVar": env_var})
         return
 
@@ -845,6 +1055,20 @@ def process(req_path):
                 pass
         return
 
+    # 停用與啟用模型：只在設定檔加上或拿掉註解前綴。
+    if req.get("op") in ("disable", "enable"):
+        try:
+            process_toggle(req_id, req, req["op"] == "enable")
+        except Exception as e:
+            # 沒寫狀態的話，畫面上這筆請求會無聲消失
+            write_status(req_id, "failed", "沒有完成，請看主機的紀錄：%s" % e, {"modelName": str(req.get("modelName") or "")})
+        finally:
+            try:
+                os.remove(req_path)
+            except Exception:
+                pass
+        return
+
     # 移除走另一條路：它不需要 provider／金鑰，擋的條件也完全不同。
     if req.get("op") == "remove":
         try:
@@ -891,8 +1115,14 @@ def process(req_path):
         lines = f.readlines()
     end = find_last_entry_of_group(lines, req["modelName"])
     new_group = False
+    if end is None and find_disabled_blocks(lines, req["modelName"]):
+        write_status(req_id, "failed",
+                     "%s 是已停用的模型。先在「已停用的模型」按「啟用」，再新增金鑰。" % req["modelName"],
+                     {"envVar": req["envVar"], "modelName": req["modelName"]})
+        os.remove(req_path)
+        return
     if end is None:
-        # 開一個新的模型組（2026-09-21，User：「既然可以選擇模型了，那新增時也要可以選擇模型吧」）。
+        # 開一個新的模型組。
         # 要明確帶 newGroup 才做——打錯既有模型組的名字而默默開一個新的，
         # 結果是那把金鑰永遠不會被輪替到，而且畫面上看起來一切正常。
         if not req.get("newGroup"):

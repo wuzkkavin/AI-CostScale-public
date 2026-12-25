@@ -58,7 +58,7 @@
 
 .PARAMETER Exclude
   跳過指定的專案（同樣比對 `name`，可給多個）。
-  例：-Exclude claude-harness,260708-Auto-Line
+  例：-Exclude old-project,test-app
 
 .PARAMETER FixHostPath
   把 `host`／`path` 改成「這支 status.json 實際所在的位置」。
@@ -107,7 +107,7 @@ $DOCNAME      = "backup-$STAMP-status-json-清理備存.md"
 $CATMAP = @{
   'ERP'='工具'; 'Utility'='工具'; '小工具'='工具'; '工具程式'='工具'
   'Windows 桌面工具'='工具'
-  '資料備份與知識庫建置'='工具'; '備份'='工具'; '知識庫'='工具'
+  '備份'='工具'; '知識庫'='工具'
   '簡報'='教學'; '教學工具'='教學'; '課程'='教學'
   'Infrastructure'='基礎建設'; '開發環境'='基礎建設'; '環境維運'='基礎建設'
   'AI 基礎建設'='基礎建設'; '維運'='基礎建設'
@@ -481,14 +481,14 @@ if ($Push -and $pushDirs.Count -gt 0) {
   } else {
     # 內建推送。不依賴 push-status.ps1，也不依賴任何固定的安裝資料夾——
     # 推送設定是每個使用者一份、放在 %USERPROFILE%\.apphub-push.json，
-    # 由安裝包的 setup.bat 產生。舊版曾經把路徑寫死成 C:\apphub-helper，
+    # 由 setup-pc.bat 產生。舊版曾經把路徑寫死成 C:\apphub-helper，
     # 那個資料夾已經廢除，寫死它會在換過安裝方式的機器上直接失敗。
     $cfgPath = Join-Path $env:USERPROFILE '.apphub-push.json'
     if (-not (Test-Path $cfgPath)) {
       Write-Host '找不到推送設定，跳過推送。改好的檔案已經在原地了。' -ForegroundColor Yellow
       Write-Host "  設定檔應該在：$cfgPath" -ForegroundColor DarkGray
-      Write-Host '  這台機器還沒設定過看板推送。把安裝包 apphub-helper-dist 複製過來，' -ForegroundColor DarkGray
-      Write-Host '  雙擊 setup.bat，然後再跑一次這支工具（或只加 -Push）即可。' -ForegroundColor DarkGray
+      Write-Host '  這台機器還沒設定過看板推送。把專案根目錄拖到 helper 資料夾的 setup-pc.bat 上，' -ForegroundColor DarkGray
+      Write-Host '  照畫面填好，然後再跑一次這支工具（或只加 -Push）即可。' -ForegroundColor DarkGray
     } else {
       $targets = @()
       try {

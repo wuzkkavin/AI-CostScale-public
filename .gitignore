@@ -5,6 +5,13 @@ dashboard/node_modules/
 dashboard/.next/
 *.log
 patch_groq.py
+
+# Python 編譯檔
+__pycache__/
+*.pyc
+
+# 資料庫備份檔（含全部資料），絕不進版控
+*.dump
 doc/*.bak-*
 bridge/b.out
 bridge/b.err
@@ -24,6 +31,7 @@ bridge/hidden-desktop/*.exe
 
 # 交付包裡的回報 token，絕不進版控（同 helper/helper-config.json 的理由）
 doc/交付-*/_token.txt
+doc/交付-*/_url.txt
 
 # 交付包的壓縮檔不進版控——裡面含 _token.txt（2026-09-07 誤上傳過一次）
 doc/*.rar
@@ -49,7 +57,7 @@ collector/_url.txt
 
 # 大屏「作戰指揮」外觀的私有素材（第三方圖檔），只放在本機與正式機，絕不進版控
 dashboard/public/private/*
-# 例外：網友設計、非官方的文字貼紙，User 明確允許放進公開版（2026-09-13）。
+# 例外：網友設計、非官方的文字貼紙，可以放進公開版。
 # 不在 MIT 授權範圍內，說明見 dashboard/public/private/THIRD-PARTY-NOTICE.md
 !dashboard/public/private/alarm.png
 !dashboard/public/private/sortie.png

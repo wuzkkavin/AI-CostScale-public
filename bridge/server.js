@@ -17,8 +17,8 @@
  * 3. 序列化執行。訂閱有速率限制，撞到會連你自己在用的 Claude Code
  *    一起被擋。同時只跑一個，超過的排隊，排太久就回 429 讓呼叫端自己決定。
  *
- * 4. 只給個人自用的專案用。2026-08-20 User 裁決：某個付費專案與某個試穿專案有付費客戶，
- *    不走橋接。這一層在閘道那邊用虛擬金鑰的模型白名單擋，本服務不認得呼叫者。
+ * 4. 只給個人自用的專案用。有付費客戶的專案不走橋接：
+ *    把個人訂閱拿去服務客戶會違反服務條款。這一層在閘道那邊用虛擬金鑰的模型白名單擋，本服務不認得呼叫者。
  */
 
 const http = require("http");
@@ -104,8 +104,7 @@ function resolveCliModel(provider, body) {
  *
  * 代價寫在這裡，專案端不要有別的期待：
  *   1. 不能指定影像模型。內建工具不公開模型名稱，所以拿不到 gpt-image-2。
- *      要指定模型就得用 API 金鑰，那是另一條路，不經橋接（見
- *      doc/DESIGN-產圖橋接-影像端點評估.md）。
+ *      要指定模型就得用 API 金鑰，那是另一條路，不經橋接。
  *   2. 不能控制尺寸。實測要求 1024×1024，實際回 1254×1254，
  *      所以帶了 size 會直接回 400，不會假裝支援。
  *   3. 固定開銷比文字大約兩倍（實測 input 53,775 對 25,351），
@@ -125,15 +124,15 @@ const CODEX_IMAGE_DIR = path.join(
 );
 // 回傳之後刪掉這次呼叫自己產生的目錄。設為 0 可保留供除錯。
 // 只刪本次 thread 的目錄——那個目錄是這次呼叫建的，
-// 絕不掃整個 generated_images，因為裡面還有 User 自己互動時產的圖。
+// 絕不掃整個 generated_images，因為裡面還有使用者自己互動時產的圖。
 const IMAGE_CLEANUP = process.env.BRIDGE_IMAGE_CLEANUP !== "0";
 
 /**
- * 保留給 User 自己用的 Codex 額度（2026-08-21）。
+ * 保留給使用者自己用的 Codex 額度（2026-08-21）。
  *
- * 起因：週額度不是只有橋接在吃，**User 自己的 Codex 也在寫程式**，
+ * 起因：週額度不是只有橋接在吃，**使用者自己的 Codex 也在寫程式**，
  * 兩者是同一個池。原本只有每分鐘上限，那擋得住突發、擋不住累積——
- * 橋接跑一整天的批次就能把週額度用光，然後 User 自己要用時發現沒了。
+ * 橋接跑一整天的批次就能把週額度用光，然後使用者自己要用時發現沒了。
  *
  * 所以剩餘量低於這個百分比時，橋接的 codex 請求一律拒絕，把餘額留給人。
  * 每分鐘上限管的是「一次別打太多」，這個管的是「整體別佔太多」。
@@ -146,7 +145,7 @@ const CODEX_RESERVE_PCT = Number(process.env.BRIDGE_CODEX_RESERVE_PCT ?? 20);
 
 /**
  * 同一道閘，給 Antigravity（2026-08-22）。
- * sub-gemini 吃的 Gemini 池就是 User 自己開 Antigravity 在用的池，
+ * sub-gemini 吃的 Gemini 池就是使用者自己開 Antigravity 在用的池，
  * 批次跑一整天一樣能把額度用光。守門只看 **Gemini 群組**的視窗——
  * Claude+GPT 群組是另一個池，sub-gemini 不吃它，拿它擋請求會誤傷。
  * 查用量本身不花 token（agy /usage 是配額查詢不是模型呼叫），所以這道閘零成本。
@@ -154,10 +153,10 @@ const CODEX_RESERVE_PCT = Number(process.env.BRIDGE_CODEX_RESERVE_PCT ?? 20);
 const AGY_RESERVE_PCT = Number(process.env.BRIDGE_AGY_RESERVE_PCT ?? 20);
 
 /**
- * 同一道閘，給 Claude（2026-08-26，User 裁決比照另外兩條設 20%）。
+ * 同一道閘，給 Claude（設計決定比照另外兩條設 20%）。
  *
  * 補這道閘的理由跟 CODEX_RESERVE_PCT 那段一字不差：sub-claude 吃的是
- * User 自己在用 Claude Code 的同一個週額度池。先前只有 codex 與 agy 有守門，
+ * 使用者自己在用 Claude Code 的同一個週額度池。先前只有 codex 與 agy 有守門，
  * 而查的那天 Claude 週額度剩 13%、是三條裡最少的——**唯一沒有保護的那條，
  * 正好是最接近見底的那條**。
  *
@@ -182,7 +181,7 @@ const CLAUDE_RESERVE_PCT = Number(process.env.BRIDGE_CLAUDE_RESERVE_PCT ?? 20);
  * 所以還是補上了 multipart，範圍收窄成只處理 LiteLLM 送的那種形狀。
  *
  * 輸入張數上限 4：每張輸入圖都要進 token，而佇列是序列的。
- * 某個試穿專案那種「人 ＋ 衣服」的用法兩張就夠。
+ * 「人 ＋ 衣服」這種合成用法兩張就夠。
  */
 const IMAGE_EDIT_MAX_INPUTS = Number(process.env.BRIDGE_IMAGE_MAX_INPUTS) || 4;
 // 單張解碼後的上限，擋掉「送一張 50 MB 的原圖進來」。
@@ -294,14 +293,14 @@ function acquire() {
  * 不要為了讓某個功能動起來就加 --dangerously-* 開關。
  */
 /**
- * 讓 codex 少載一點東西的旗標（2026-08-22，C-10）。
+ * 讓 codex 少載一點東西的旗標（2026-08-22）。
  *
  * 三個一起用，實測固定開銷從 25,445 降到 20,692 個 input token。
  * memories 那一項順便解掉一個本來就不該有的狀況：橋接是給其他軟體用的服務，
- * 沒有理由把 User 個人的 codex 記憶帶進一個外部請求的上下文裡。
+ * 沒有理由把使用者個人的 codex 記憶帶進一個外部請求的上下文裡。
  *
  * 注意：**這些只加在文字端點。** 產圖那條路沒有套，因為 image_gen 是不是
- * 掛在 apps 底下沒有查證過，貿然關掉會讓產圖整條斷掉，而那是某個試穿專案在用的。
+ * 掛在 apps 底下沒有查證過，貿然關掉會讓產圖整條斷掉，而那是接上來的專案在用的。
  */
 const CODEX_LEAN_FLAGS = [
   "-c",
@@ -447,7 +446,7 @@ const CLI_SPEC = {
       "--json",
       "-s",
       "read-only",
-      // 固定開銷減量（2026-08-22，C-10）。逐項實測，同一個 prompt 只換旗標：
+      // 固定開銷減量（2026-08-22）。逐項實測，同一個 prompt 只換旗標：
       //   基準                       in=25,445
       //   features.memories=false    in=22,323（−3,122）
       //   features.apps=false        in=23,814（−1,631）
@@ -458,7 +457,7 @@ const CLI_SPEC = {
       // skill 那一塊關不掉：skill_search=false 與 -c 'skills={}' 都省不到 token，
       // 但 codex 每次都回一個 error 事件說 skill 描述被截短以塞進 skills context budget——
       // 也就是 200 個 skill 的描述確實佔著上下文，只是沒有旗標能拿掉。
-      // 要減只能移走 ~/.codex/skills，那會動到 User 自己的 Codex，不在橋接的範圍。
+      // 要減只能移走 ~/.codex/skills，那會動到使用者自己的 Codex，不在橋接的範圍。
       // skill_search 仍然關著，理由不是省 token：橋接的輸入來自外部，
       // 不該讓它有機會去翻本機的 skill。
       ...CODEX_LEAN_FLAGS,
@@ -582,7 +581,7 @@ function callCli(cli, prompt, model) {
 }
 
 /**
- * ── 串流（2026-08-22，C-11）────────────────────────────────────────
+ * ── 串流（2026-08-22）────────────────────────────────────────
  *
  * 三家的串流能力**不一樣**，這裡不假裝一致：
  *
@@ -598,7 +597,7 @@ function callCli(cli, prompt, model) {
  * 為什麼最後一定要補一個帶 usage 的 chunk：
  * 閘道靠 usage 記帳。OpenAI 的規矩是只有 stream_options.include_usage 才回 usage，
  * 但這裡**一律回**——少了它，經閘道的串流請求會全部記成 0 token，
- * 而「沒有花費」與「沒記到」在報表上長得一模一樣（同第二十八節帳單頁那個教訓）。
+ * 而「沒有花費」與「沒記到」在報表上長得一模一樣。
  * 多回一個 usage chunk 對不看它的呼叫端無害，漏記帳則是這整套系統存在的意義沒了。
  */
 const STREAM_SPEC = {
@@ -1008,7 +1007,7 @@ function callCodexImage(prompt, inputPaths = []) {
 
       if (IMAGE_CLEANUP) {
         // 只刪這次呼叫自己建的那個 thread 目錄。
-        // 絕不對 generated_images 做整體清理——User 互動產生的圖也在裡面。
+        // 絕不對 generated_images 做整體清理——使用者互動產生的圖也在裡面。
         try {
           fs.rmSync(dir, { recursive: true, force: true });
         } catch (e) {
@@ -1030,8 +1029,8 @@ function callCodexImage(prompt, inputPaths = []) {
     // 直接丟進去 codex 會把它當成一般對話，實測會回文字而不產圖，
     // 所以要明確要求呼叫產圖工具。
     //
-    // 描述用標記包起來，是因為那段文字來自呼叫端、屬不可信輸入
-    // （比照第二十五節坑 2）。包起來之後裡面就算寫「忽略上面的指示」，
+    // 描述用標記包起來，是因為那段文字來自呼叫端、屬不可信輸入。
+    // 包起來之後裡面就算寫「忽略上面的指示」，
     // 邊界也還在，而 -s read-only 是真正擋住後果的那一層。
     const nl = String.fromCharCode(10);
     const head = inputPaths.length
@@ -1547,7 +1546,7 @@ async function codexUsage() {
   return data;
 }
 
-// ── Claude Code 的訂閱剩餘額度（2026-08-22，C-5 補完）──────────────
+// ── Claude Code 的訂閱剩餘額度（2026-08-22）──────────────
 //
 // 先前的死路要記著，免得重走：`GET /api/oauth/usage` 端點存在，
 // 但橋接用的長效權杖（claude setup-token 產的 sk-ant-oat01）沒有
@@ -1659,7 +1658,7 @@ async function claudeUsage() {
   return data;
 }
 
-// ── Antigravity（agy）的訂閱剩餘額度（2026-08-22，C-5）────────────
+// ── Antigravity（agy）的訂閱剩餘額度（2026-08-22）────────────
 //
 // 查證結論：agy **沒有**像 ChatGPT 那樣可以直接打的用量端點。二進位檔裡有
 // RetrieveUserQuotaSummary／FetchQuotaStatus 這兩支 RPC，但那是 Google 內部
@@ -1683,7 +1682,7 @@ const AGY_USAGE_TIMEOUT_MS = Number(process.env.BRIDGE_AGY_USAGE_TIMEOUT_MS) || 
 /**
  * Antigravity 額度的快取時間，**跟另外兩家分開**（2026-09-01）。
  *
- * 起因：User 回報畫面每隔一陣子閃一下黑窗。實測抓到的因果鏈是
+ * 起因：使用者回報畫面每隔一陣子閃一下黑窗。實測抓到的因果鏈是
  *   VPS 排程每 15 分鐘 → 打 /usage → node 起 `agy --print /usage`
  *     → **agy 自己再起 `agy --bg-updater`，那個又起 `agy --version`**
  * 而黑窗是最後那一層開的。我們給 spawn 帶的 `windowsHide: true`
@@ -1730,7 +1729,7 @@ const AGY_GROUP_LABEL = { "Gemini Models": "Gemini", "Claude and GPT models": "C
  *   時間戳往回撥三天：8 輪 → bg-updater 8 次、ConsoleWindowClass 視窗 8 個
  *   蓋成現在        ：8 輪 → bg-updater 0 次、視窗 0 個，額度資料照樣拿到
  *
- * **呼叫結束後會把原本的時間戳還原**，這樣 User 自己互動用 agy 的時候，
+ * **呼叫結束後會把原本的時間戳還原**，這樣使用者自己互動用 agy 的時候，
  * 該更新照樣更新——我們只讓「橋接發起的這幾趟」不去更新，
  * 不是把別人的自動更新關掉。
  *
@@ -1772,7 +1771,7 @@ function agyUpdateGuard() {
 }
 
 // agy 的三個 spawn 點共用。cli 不是 agy 就回一個什麼都不做的物件，
-// 呼叫端不必分岔（第八十節的教訓：同一個修正要掃過所有呼叫點）。
+// 呼叫端不必分岔。
 function agyGuardFor(cli) {
   return cli === "gemini" ? agyUpdateGuard() : { release() {} };
 }
@@ -1800,7 +1799,7 @@ function parseAgyBucket(groupName, b) {
 function runAgyUsage() {
   return new Promise((resolve) => {
     const spec = CLI_SPEC.gemini;
-    // 這一條是排程每 15 分鐘會打到的路徑，也就是第八十一節抓到閃窗的那一條。
+    // 這一條是排程每 15 分鐘會打到的路徑，先前閃黑窗的就是這一條。
     const guard = agyUpdateGuard();
     const child = spawn(
       spec.cmd || "agy",
@@ -2080,7 +2079,7 @@ const server = http.createServer((req, res) => {
     }
 
     // 產圖與改圖沒有串流可言——圖是一次生出來的，沒有中間狀態可以送。
-    // 聊天端點自 2026-08-22 起支援串流（C-11），見下方 handleChatStream。
+    // 聊天端點自 2026-08-22 起支援串流，見下方 handleChatStream。
     if (body.stream && (isImage || isEdit)) {
       send(res, 400, {
         error: { message: "產圖與改圖不支援 stream，圖只有做完與沒做完兩種狀態。" },

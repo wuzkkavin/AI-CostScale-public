@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """抓「每一把上游金鑰實際能用哪些模型」，寫成 spool/upstream-keys/_models.json。
 
-為什麼要有這支（2026-09-21，User：「有的模型會過時，就像 gemini 2.5 系列的即將要全部停用了，
+為什麼要有這支（2026-09-21，使用者回饋：「有的模型會過時，就像 gemini 2.5 系列的即將要全部停用了，
 我要避免用到」）：儀表板**刻意沒有掛 .env**，容器裡一把上游金鑰都沒有，所以它自己問不到
 供應商「這把金鑰能用什麼」。沿用 _tails.json 的既有分工：主機端讀 .env、去問供應商，
 只把**模型名稱與公開的中繼資料**寫進 spool，儀表板讀檔顯示。金鑰值一個位元組都不會離開主機。
@@ -44,11 +44,11 @@ ENV_PATH = os.path.join(ROOT, ".env")
 SPOOL = os.path.join(ROOT, "spool", "upstream-keys")
 OUT = os.path.join(SPOOL, "_models.json")
 # Vertex 服務帳戶：閘道容器掛在 /secrets/vertex-sa.json，主機端這支要用主機上的路徑。
-SA_PATH = os.environ.get("COSTSCALE_VERTEX_SA", os.path.join(ROOT, "keys", "vertex-sa.json"))
+SA_PATH = os.environ.get("COSTSCALE_VERTEX_SA", "/root/vertex-sa.json")
 TIMEOUT = 25
 
 # ── 分類 ──
-# 使用者不一定知道自己該用什麼模型（User 2026-09-21：「有的是文字、有的是語音、有的是圖片」），
+# 使用者不一定知道自己該用什麼模型，
 # 所以每個模型都算一個「主分類」給介面分組，另外給能力標籤。
 G_TEXT, G_IMAGE, G_AUDIO, G_VIDEO, G_EMBED, G_MUSIC, G_OTHER = (
     "文字", "生圖", "語音", "影片", "嵌入", "音樂", "其他")

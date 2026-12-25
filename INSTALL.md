@@ -16,7 +16,7 @@
 | 登入 | 管理員帳號密碼 | 管理員帳號密碼，可另外開 Google 登入 |
 | 誰連得到閘道 | 只有這台電腦上的程式 | 任何拿到虛擬金鑰的程式與服務 |
 | 電腦關機時 | 閘道不通，也不記帳 | 照常運作 |
-| 閘道看門狗、儀表板新增上游金鑰 | 沒有 | 有 |
+| 閘道看門狗、在儀表板上新增供應商金鑰與換模型 | 沒有 | 有 |
 | 安裝時間 | 約 10 分鐘（含下載與建置） | 約 10 分鐘，另加申請網域與 DNS 生效的時間 |
 | 之後想換成另一種 | 重新安裝；本專案沒有提供搬資料的工具 | 同左 |
 
@@ -60,7 +60,7 @@
    - Linux：安裝 Docker Engine 與 Compose 外掛，步驟見 <https://docs.docker.com/engine/install/>。
    - 確認：在終端機（Windows 開 PowerShell）執行 `docker compose version`，要顯示 `v2.24.4` 或更新的版本。
 2. 取得程式碼用的工具：`git`，或是直接到 GitHub 頁面按「Code → Download ZIP」下載後解壓縮。
-3. 約 5 GB 的磁碟空間（映像與資料庫），以及連得上外網的網路（下載映像、建置時下載字型）。
+3. 約 5 GB 的磁碟空間（映像與資料庫），以及連得上外網的網路（下載映像、建置時下載套件）。
 4. 想好一組管理員密碼（至少 10 個字元）。一把 Gemini 免費金鑰可以現在建立：<https://aistudio.google.com/apikey>，也可以之後再加。
 5. 這台電腦的 3000、4000、5442 三個埠沒有被別的程式佔用。被佔用也沒關係，裝好之後改埠即可（見下方「常見問題」）。
 
@@ -113,15 +113,15 @@ docker compose up -d --build
 ### 怎麼確認成功
 
 1. 執行 `docker compose ps`。要看到四個服務都在執行：`db`、`litellm`、`dashboard`、`scheduler`，其中 `db` 與 `litellm` 的狀態要顯示 `(healthy)`。閘道第一次啟動約需 30 秒到 1 分鐘，剛啟動時顯示 `(health: starting)` 是正常的。
-2. 瀏覽器開 `http://localhost:3000`，會先導到登入頁；登入後看到總覽，最上方有「上手清單」。
-3. 清單的第 1 步（放入 AI 供應商金鑰）在步驟 2 貼了金鑰的話已經打勾。第 4 步（確認排程有在跑）會在啟動後 1 到 3 分鐘內自動打勾：排程容器啟動後先安裝套件（約 30 秒），再抓第一次匯率。看排程容器的紀錄：
+2. 瀏覽器開 `http://localhost:3000`，會先導到登入頁；登入後看到「總覽」，最上面有一塊「開始使用」。
+3. 「開始使用」的第 1 步（放入 AI 供應商金鑰）在步驟 2 貼了金鑰的話已經打勾。第 4 步（確認排程有在跑）會在啟動後 1 到 3 分鐘內自動打勾：排程容器啟動後先安裝套件（約 30 秒），再抓第一次匯率。看排程容器的紀錄：
 
    ```
    docker compose logs scheduler
    ```
 
    要看到 `[匯率] 成功` 與（啟動約 2 分鐘後）`[預算] 成功` 各一行。
-4. 第 2、3 步照第 8 節做：在「應用程式」新增軟體取得虛擬金鑰，再打一次呼叫。網址換成 `http://localhost:4000`：
+4. 第 2、3 步照第 8 節做：在「軟體」頁按「新增軟體」取得金鑰，再打一次呼叫。網址換成 `http://localhost:4000`：
 
    Windows PowerShell（整段貼上，會直接印出回答文字）：
 
@@ -149,7 +149,7 @@ docker compose up -d --build
 
 ### 加 AI 金鑰
 
-本機安裝模式的儀表板**不能**在網頁上新增金鑰：「金鑰管理」頁的「新增上游金鑰」那一塊會改顯示本機做法，按移除或改設定也會被擋下並說明原因（原因：那些操作要排進佇列，由雲端主機上的排程套用，本機模式沒有那支排程，送出的請求會永遠排隊）。正式做法是再跑一次設定工具：
+本機安裝模式的儀表板**不能**在網頁上新增金鑰：「金鑰與模型」頁會改列出本機做法，新增、換模型、改單價的按鈕不會出現（原因：那些操作要排進佇列，由雲端主機上的排程套用，本機模式沒有那支排程，送出的請求會永遠排隊）。正式做法是再跑一次設定工具：
 
 ```
 docker compose -f docker-compose.setup.yml run --rm setup
@@ -161,7 +161,7 @@ docker compose -f docker-compose.setup.yml run --rm setup
 docker compose up -d
 ```
 
-設定工具不會先向供應商驗證金鑰。要確認金鑰有效，到「金鑰管理」頁看新金鑰有沒有出現尾 4 碼，再照上面第 4 點打一次呼叫。
+設定工具不會先向供應商驗證金鑰。要確認金鑰有效，到「金鑰與模型」頁看新金鑰有沒有出現尾 4 碼，再按那一列的「測試」。
 
 只放一把金鑰就能用；要放第 2 把，照上面做一次（選 `2) 新增 AI 金鑰`，再 `docker compose up -d`）。閘道每次啟動時，只載入「金鑰不是佔位字」的部署：Gemini 免費額度與 Groq 這種多把金鑰輪替的模型，填了幾把就輪替幾把，填滿 5 把（Groq 是 3 把）時所有部署都載入，行為與一般輪替完全相同。重建後閘道的紀錄（`docker compose logs litellm`）會有一行 `[cs-entry]`，說明哪幾個欄位還是佔位字、因此沒有載入。
 
@@ -173,7 +173,7 @@ docker compose up -d
 docker compose up -d
 ```
 
-閘道重建後不再使用那把金鑰，儀表板「金鑰管理」頁的尾碼也會跟著消失。要讓那把金鑰真正作廢，還要到供應商的後台（例如 Google AI Studio）把它停用或刪除，設定工具做不到這件事。
+閘道重建後不再使用那把金鑰，儀表板「金鑰與模型」頁的尾碼也會跟著消失。要讓那把金鑰真正作廢，還要到供應商的後台（例如 Google AI Studio）把它停用或刪除，設定工具做不到這件事。
 
 不問問題的做法（欄位名見 `.env`，例如 `GEMINI_FREE_KEY_2`）：
 
@@ -262,27 +262,53 @@ docker compose -f docker-compose.setup.yml run --rm setup
 
 ### 更新到新版
 
-用 git 取得的：
+每一步只有一兩行，前一步沒問題再做下一步。指令在 Windows PowerShell、Mac、Linux 都相同，不需要 bash。整個過程不會刪掉你的資料。
+
+**第 1 步：備份。**在專案資料夾執行，會多出一個 `costscale-backup.dump`：
+
+```
+docker compose exec db pg_dump -U costscale -Fc -f /tmp/backup.dump costscale
+docker compose cp db:/tmp/backup.dump costscale-backup.dump
+```
+
+備份檔裡有你的全部資料，不要傳給別人。改過 `litellm-config.yaml` 的話，也把它複製一份到資料夾外面。
+
+**第 2 步：取得新版。**用 git 取得的：
 
 ```
 git pull
 ```
 
+出現 `would be overwritten by merge`，代表畫面列出的檔你改過：先複製一份到資料夾外面，再依序執行 `git stash push`、`git pull`、`git stash pop`，你的改動會併進新版。畫面出現 `CONFLICT` 的話，照第 12 節第 3 步的「出現 `CONFLICT` 時怎麼選」做。
+
+用 zip 的：下載新版 zip 解壓縮到新的資料夾，把舊資料夾的 `.env`、`spool` 資料夾，以及你改過的 `litellm-config.yaml` 複製進去，之後的指令都在新資料夾執行。資料庫放在 Docker 的資料卷 `costscale_dbdata`，與資料夾無關，換資料夾不會遺失資料。
+
+**第 3 步：更新資料庫。**新版的儀表板會讀新的資料表，所以先做這一步：
+
+```
+docker compose up -d db
+docker compose cp scripts/migrate.sh db:/tmp/migrate.sh
+docker compose exec db bash /tmp/migrate.sh up
+```
+
+畫面會列出要套用哪些更新，問你時輸入 `yes` 再按 Enter。最後一行是「完成：套用了 N 支，資料庫已經是最新版。」或「資料庫已經是最新版，不需要套用任何東西。」就成功了。出現別的字，照第 12 節的「失敗怎麼辦」處理。
+
+**第 4 步：重建。**
+
 ```
 docker compose up -d --build
+docker compose restart litellm
 ```
 
-用 zip 的：下載新版 zip 解壓縮到新的資料夾，把舊資料夾的 `.env` 與 `spool` 資料夾複製進去，再在新資料夾執行 `docker compose up -d --build`。資料庫放在 Docker 的資料卷 `costscale_dbdata`，與資料夾無關，換資料夾不會遺失資料。
+第二行讓閘道重讀 `litellm-config.yaml`，約 30 秒打不通。
 
-新版如果多了 `db/init/` 底下的 SQL 檔，要手動套用一次（第 12 節有哪些檔案要套）。下面兩行不依賴 shell 的重導向，Windows 也能用，把 `28-xxx.sql` 換成實際檔名：
-
-```
-docker compose cp db/init/28-xxx.sql db:/tmp/update.sql
-```
+**第 5 步：確認。**登入儀表板，各頁看得到原本的資料。再看一次資料庫狀態，每一支前面都要寫「已套用」：
 
 ```
-docker compose exec db psql -U costscale -d costscale -f /tmp/update.sql
+docker compose exec db bash /tmp/migrate.sh status
 ```
+
+出現 `No such file or directory` 是容器重建過，重做第 3 步的第二行再執行。
 
 ### 停止、啟動與完整移除
 
@@ -315,10 +341,10 @@ docker compose down -v --rmi local
 - **只有這台電腦上的程式連得到閘道與儀表板。**埠一律只綁在 `127.0.0.1`。**不要把埠改成對外**（例如把 `127.0.0.1` 換成 `0.0.0.0`）：本機模式沒有 nginx 擋在前面，也沒有 HTTPS，直接對外等於把登入頁與閘道裸露在網路上。要給別台電腦、雲端服務使用，請改用雲端主機安裝。
 - **電腦關機、或 Docker 沒開，閘道就不通，也不會記帳。**專案要自己處理閘道連不上的情況。
 - **沒有閘道看門狗。**容器當掉時 Docker 會依 `restart: unless-stopped` 重啟，但「還活著卻不健康」的閘道不會被自動重啟；發現打不通時執行 `docker compose restart litellm`。
-- **儀表板不能直接新增、移除上游金鑰，也不能改模型單價與模型對應。**這些操作要由主機端排程套用，要操作 Docker，本機模式不提供。加金鑰用上面的設定工具；改模型設定要編輯 `litellm-config.yaml` 後執行 `docker compose restart litellm`。「金鑰管理」頁的「可用模型」清單由主機排程每 6 小時抓一次，本機模式沒有這支排程，那一欄會一直顯示尚未抓取。
+- **儀表板不能直接新增、移除供應商金鑰，也不能改模型單價與模型對應。**這些操作要由主機端排程套用，要操作 Docker，本機模式不提供。加金鑰用上面的設定工具；改模型設定要編輯 `litellm-config.yaml` 後執行 `docker compose restart litellm`。「金鑰與模型」頁最下面的「每把金鑰還能用哪些模型」與模型停用日由主機排程每 6 小時抓一次，本機模式沒有這支排程，會一直是空的。
 - **登入鎖定是全站共用一組。**本機沒有 nginx，儀表板不信任 `X-Forwarded-For`，所有來源算同一個。連續輸錯 5 次，整個登入鎖 15 分鐘（含你自己）。要立刻解除：`docker compose up -d --force-recreate dashboard`。
 - **這些選用功能不在本機模式的範圍，沒有測試過：**訂閱橋接（第 9 節）、訂閱用量收集器（第 10 節）、專案看板（第 11 節）、Vertex AI、GCP 用量與帳單抓取。它們需要的主機路徑（`/root/vertex-sa.json`）、SSH 隧道、cron 排程在本機模式都沒有準備，儀表板上對應的區塊會顯示「沒有資料」。
-- **排程只有兩支：**匯率與訂閱月費入帳、預算檢查，各每小時一次，由 `scheduler` 容器執行（紀錄用 `docker compose logs scheduler` 看）。電腦關機期間不執行，開機後補跑一次；電腦睡眠期間也不執行，醒來後立刻補跑一次（排程用「牆上時間」判斷到期，用假時鐘驗證過：睡 8 小時醒來每支只補跑一次。假設 Docker Desktop 會在電腦醒來後把虛擬機的時鐘校正，真的讓電腦睡眠再醒來這一點沒有實機測過）。預算超標的告警會顯示在儀表板橫幅；要收告警信，在 `.env` 填 `ALERT_EMAIL_TO` 與 `SMTP_*`，再執行 `docker compose up -d`。
+- **排程只有兩支：**匯率與訂閱月費入帳、預算檢查，各每小時一次，由 `scheduler` 容器執行（紀錄用 `docker compose logs scheduler` 看）。電腦關機期間不執行，開機後補跑一次；電腦睡眠期間也不執行，醒來後立刻補跑一次（排程用「牆上時間」判斷到期，用假時鐘驗證過：睡 8 小時醒來每支只補跑一次。假設 Docker Desktop 會在電腦醒來後把虛擬機的時鐘校正，真的讓電腦睡眠再醒來這一點沒有實機測過）。預算超標的告警會顯示在每一頁最上面的「待處理事項」；要收告警信，在 `.env` 填 `ALERT_EMAIL_TO` 與 `SMTP_*`，再執行 `docker compose up -d`。
 - **網路網段由設定工具在建立 `.env` 時隨機挑一個私有 `/24`**（寫在 `COSTSCALE_SUBNET`，避開 `172.16` 到 `172.31`、`192.168.0`、`192.168.1`、`10.0.0`）。更早建立的 `.env` 沒有這兩個欄位，沿用預設的 `10.87.213.0/24`（雲端主機模式的訂閱橋接需要它）。撞到別的網路時，重新執行設定工具選 `6) 換一個網段`，見常見問題。
 - **排程容器每次啟動要從 PyPI 安裝 `psycopg`（固定為 3.3.9 版）。**離線時安裝會失敗，每 15 秒重試一次，排程在連上網路之前不會執行。
 
@@ -327,17 +353,17 @@ docker compose down -v --rmi local
 | 現象 | 原因 | 怎麼辦 |
 |---|---|---|
 | 執行任何 `docker` 指令都報連不上 Docker。Windows 實測的訊息開頭是 `failed to connect to the docker API at npipe:...; check if the path is correct and if the daemon is running`；Mac、Linux 沒有實測，訊息文字不同（例如 `Cannot connect to the Docker daemon`），意思相同 | Docker Desktop 沒開，或還在啟動 | 打開 Docker Desktop，等到顯示引擎執行中，再重新執行同一行指令 |
-| 啟動時報 `Error response from daemon: failed to set up container networking: ... Bind for 127.0.0.1:4000 failed: port is already allocated`（實測：4000 被另一個 Docker 容器佔用時的原文；被 Docker 以外的程式佔用時，結尾的原因文字不同，但一樣有 `Bind for 127.0.0.1:埠號 failed`） | 訊息裡那個埠（這裡是 4000；儀表板是 3000、資料庫是 5442）已經被這台電腦上的另一個程式佔用。這時其他服務照常起來，只有那一個服務停在 `Created`（沒有啟動） | 執行設定工具，選 `5) 更改埠號`，把被佔用的那個改成沒人用的（例如閘道改 14000），再 `docker compose up -d`，那個服務就會起來。非互動做法：把環境變數 `CS_ACTION` 設成 `ports`、`CS_GATEWAY_PORT` 設成 `14000`（PowerShell、bash、cmd 的寫法見上方「設定工具的進階用法」）。設定工具會一併更新 `.env` 裡的 `AUTH_URL` 與 `GATEWAY_PUBLIC_URL` |
+| 啟動時報 `Error response from daemon: failed to set up container networking: ... Bind for 127.0.0.1:4000 failed: port is already allocated`（實測：4000 被另一個 Docker 容器佔用時的原文；被 Docker 以外的程式佔用時，結尾的原因文字不同，但一樣有 `Bind for 127.0.0.1:埠號 failed`） | 訊息裡那個埠（這裡是 4000；儀表板是 3000、資料庫是 5442）已經被這台電腦上的另一個程式佔用。這時其他服務照常起來，只有那一個服務停在 `Created`（沒有啟動） | 執行設定工具，選 `5) 更改埠號`，把被佔用的那個改成沒人用的（例如閘道改 14000），再 `docker compose up -d`，那個服務就會起來。非互動做法：把環境變數 `CS_ACTION` 設成 `ports`、`CS_GATEWAY_PORT` 設成 `14000`（PowerShell、bash、cmd 的寫法見上方「設定工具的進階用法」）。設定工具會一併更新 `.env` 裡的 `AUTH_URL` 與 `PUBLIC_GATEWAY_URL` |
 | 啟動時報 `failed to create network costscale_default: Error response from daemon: invalid pool request: Pool overlaps with other one on this address space` | 另一個 Docker 網路（例如先前裝過的 AI CostScale，即使它的容器已經停止）佔用了 `10.87.213.0/24` | 重新執行設定工具，選 `6) 換一個網段`（它會隨機挑一個新的私有網段），再依序執行 `docker compose down` 與 `docker compose up -d`（`down` 不加 `-v`，資料都保留）。不想互動的話：把環境變數 `CS_ACTION` 設成 `subnet`，執行同一支設定工具；要指定網段再多設 `CS_SUBNET`（例如 `10.97.45.0/24`）。不需要自己查哪個網路佔用了哪個網段 |
-| 建置時出現 `font/google` 之類的錯誤 | 建置儀表板時要連 `fonts.googleapis.com` 下載字型，網路暫時不通 | 建置步驟已自動重試 3 次；仍失敗就等網路恢復，重新執行同一行 `docker compose up -d --build`，不會從頭來過 |
+| 建置儀表板時出現下載失敗之類的錯誤 | 建置要從網路下載套件，網路暫時不通 | 建置步驟已自動重試 3 次；仍失敗就等網路恢復，重新執行同一行 `docker compose up -d --build`，不會從頭來過 |
 | 打開 `http://localhost:3000` 沒有回應 | 儀表板還在啟動，或 Docker 沒開 | 等 30 秒；執行 `docker compose ps` 與 `docker compose logs dashboard` 看狀態 |
 | 登入頁寫「登入功能已停用：AUTH_SECRET 還沒設好」 | `.env` 的 `AUTH_SECRET` 是空值、範本預設值或短於 32 個字元 | 重新執行設定工具（選 `1`），它會補上新的亂數，再 `docker compose up -d dashboard` |
 | 登入頁寫「還沒有設定任何登入方式」 | `.env` 沒有管理員帳號或雜湊 | 執行設定工具選 `4`，再 `docker compose up -d dashboard` |
-| 每一頁最上方有紅框橫幅「登入檢查已關閉」 | `.env` 的 `AUTH_DISABLED` 是 `1`，任何連得到儀表板的人都不用密碼就能看花費、發金鑰 | 把 `AUTH_DISABLED` 改成 `0`，再 `docker compose up -d dashboard`；執行設定工具選 `1` 也會把它改回 `0` |
-| 每一頁最上方有紅框橫幅「主金鑰是範本值」或「資料庫密碼是範本值」 | `.env` 的 `LITELLM_MASTER_KEY` 或 `DB_PASSWORD` 還是 `.env.example` 的公開預設值 | 見第 13 節的「把範本值換掉」 |
+| 待處理事項寫「登入檢查已關閉」 | `.env` 的 `AUTH_DISABLED` 是 `1`，任何連得到儀表板的人都不用密碼就能看花費、發金鑰 | 把 `AUTH_DISABLED` 改成 `0`，再 `docker compose up -d dashboard`；執行設定工具選 `1` 也會把它改回 `0` |
+| 待處理事項寫「主金鑰是範本值」或「資料庫密碼是範本值」 | `.env` 的 `LITELLM_MASTER_KEY` 或 `DB_PASSWORD` 還是 `.env.example` 的公開預設值 | 按那一列的「怎麼修」，步驟會直接列出來；或見第 13 節的「把範本值換掉」 |
 | 登入頁顯示「輸錯次數太多，請等 N 分鐘後再試」 | 連續輸錯 5 次，鎖 15 分鐘（本機模式全站共用） | 等它到期，或 `docker compose up -d --force-recreate dashboard` |
-| 上手清單第 4 步一直沒打勾 | `scheduler` 容器沒在跑，或抓匯率失敗（網路不通） | `docker compose ps` 看 `scheduler` 是否在執行；`docker compose logs scheduler` 看失敗原因。排程失敗會每 5 分鐘重試 |
-| 「新增上游金鑰」顯示本機安裝模式的說明 | 本機模式不提供這個功能 | 照該畫面與上方「加 AI 金鑰」的做法 |
+| 「開始使用」第 4 步一直沒打勾 | `scheduler` 容器沒在跑，或抓匯率失敗（網路不通） | `docker compose ps` 看 `scheduler` 是否在執行；`docker compose logs scheduler` 看失敗原因。排程失敗會每 5 分鐘重試 |
+| 「金鑰與模型」頁沒有「新增供應商金鑰」的按鈕 | 本機模式不提供這個功能 | 照那一頁的「怎麼新增或移除金鑰」與上方「加 AI 金鑰」的做法 |
 | 日誌出現 `password authentication failed for user "costscale"` | 刪掉了 `.env`、卻沒有刪資料庫資料卷，新產生的資料庫密碼對不上舊資料 | 找回原本的 `.env` 放回資料夾；確定舊資料不要了，才執行 `docker compose down -v`（會刪除資料），再重做三步 |
 | 另一份 AI CostScale 資料夾執行 `docker compose up` 把這份的容器換掉了 | 兩份資料夾的專案名稱都是 `costscale`，Docker 把它們當同一個專案 | 同一台電腦只留一份；一定要並存的話，每個 `docker compose` 指令都加 `-p 另一個名字` |
 
@@ -616,7 +642,7 @@ chmod 600 .env
 | `LITELLM_MASTER_KEY` | 閘道主金鑰，`sk-` 開頭加一段亂數 |
 | `AUTH_SECRET` | 登入加密用，產生方式見下方。**不改的話儀表板會拒絕所有登入**：留著範本值（`change-me` 開頭）、空值、或短於 32 個字元，都視為沒設定，登入頁會顯示怎麼補 |
 | `AUTH_URL` | 儀表板網址，例如 `https://cost.example.com`（結尾不要斜線） |
-| `GATEWAY_PUBLIC_URL` | 閘道網址，例如 `https://llm.example.com` |
+| `PUBLIC_GATEWAY_URL` | 閘道網址，例如 `https://llm.example.com`（結尾不要斜線，不要加 `/v1`）。舊版的名字是 `GATEWAY_PUBLIC_URL`，沒改名照樣讀得到 |
 | `AUTH_ADMIN_USER`、`AUTH_ADMIN_PASSWORD_HASH` | 管理員帳號與密碼雜湊。**不要手填**，照本節最後的「管理員帳號密碼」用腳本設定。登入方式至少要有這一種或下面的 Google 登入 |
 | `AUTH_ALLOWED_EMAILS` | 可以用 Google 登入的帳號，逗號分隔。只用帳號密碼登入的話維持空白（範本預設就是空的）。**有設 SMTP 寄告警信、又沒填 `ALERT_EMAIL_TO` 時，告警信會寄到這個欄位的信箱**，不要留別人的範例信箱 |
 | `AUTH_GOOGLE_ID`、`AUTH_GOOGLE_SECRET` | 選用。第 4 節拿到的兩個值；不用 Google 登入就留空 |
@@ -632,6 +658,8 @@ openssl rand -hex 24
 ```
 
 `LITELLM_MASTER_KEY` 前面自己補上 `sk-`。`AUTH_SECRET` 至少要 32 個字元，這行產生的 48 個字元夠用（要更長可以用 `openssl rand -hex 32`）。
+
+其他欄位都有預設值，用途寫在 `.env.example` 的註解，裝好之後也可以在儀表板的「設定」頁看每一項現在的值。常用的選用欄位：`FOOTER_TEXT`、`FOOTER_URL`（頁尾顯示的文字與連結）、`PUBLIC_DASHBOARD_URL`（對外顯示的儀表板網址跟 `AUTH_URL` 不同時才填）、`COSTSCALE_INSTALL_DIR`（不是裝在 `/opt/costscale` 才填）。
 
 `BOARD_PUSH_TOKEN`、`HUB_API_TOKEN` 是選用的：留空代表停用對應功能；要用就填自己產生的亂數，不要填範本值。
 
@@ -705,7 +733,7 @@ unset CS_ADMIN_PASSWORD
 
 ## 5. 啟動
 
-先建立「新增上游金鑰」功能用的佇列目錄。儀表板在容器裡的使用者編號是 1001，**目錄一定要給它寫入權**，否則儀表板的「新增上游金鑰」會失敗：
+先建立「新增供應商金鑰」功能用的佇列目錄。儀表板在容器裡的使用者編號是 1001，**目錄一定要給它寫入權**，否則儀表板的「新增供應商金鑰」會失敗：
 
 ```bash
 mkdir -p /opt/costscale/spool/upstream-keys
@@ -727,7 +755,7 @@ touch /root/vertex-sa.json
 docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile full up -d --build
 ```
 
-建置時會連 `fonts.googleapis.com` 下載字型。建置失敗，且錯誤訊息含 `font/google` 時，原樣重跑同一行指令即可；建置步驟本身已經自動重試 3 次，仍失敗時請先確認主機連得上外網。
+建置時要從網路下載套件。因為網路暫時不通而失敗時，原樣重跑同一行指令即可；建置步驟本身已經自動重試 3 次，仍失敗時請先確認主機連得上外網。字型已經附在程式裡，建置與使用時都不會連 Google 的字型網站。
 
 > **這台主機上的每一個 compose 指令都要帶這兩個 `-f` 和 `--profile full`。** 漏掉覆寫檔會用開發用的埠位建容器。之後看紀錄也一樣，例如：
 >
@@ -941,7 +969,7 @@ systemctl reload nginx
 先貼上「必要」這一段。每一行做什麼寫在註解裡：
 
 ```cron
-# 儀表板「新增／移除上游金鑰」的佇列：每分鐘套用一次
+# 儀表板新增金鑰、換模型、改單價的佇列：每分鐘套用一次
 * * * * * python3 /opt/costscale/scripts/apply-upstream-key.py >> /var/log/costscale-upstream-key.log 2>&1
 # 閘道看門狗：不健康時自動重啟
 */3 * * * * /opt/costscale/scripts/watchdog-litellm.sh
@@ -950,6 +978,8 @@ systemctl reload nginx
 # 匯率（台幣顯示用）與訂閱月費入帳。每小時跑：扣款日當天才新增的訂閱，最晚一小時內入帳。
 # 匯率每天只抓一次，同一天重跑不會重複入帳
 20 * * * * /opt/costscale/scripts/run-fx-fetch.sh >> /var/log/costscale-fx.log 2>&1
+# 供應商的模型清單與停用日：每 6 小時抓一次，「金鑰與模型」頁換模型時要用
+10 */6 * * * python3 /opt/costscale/scripts/fetch-upstream-models.py >> /var/log/costscale-models.log 2>&1
 ```
 
 下面 4 行是「選用」，**先完成註解寫的那一節的設定，再貼上**。沒設定就貼上的話，`run-gcp-fetch.sh` 與 `run-billing-fetch.sh` 每次都會失敗並寫進記錄檔：
@@ -961,7 +991,7 @@ systemctl reload nginx
 */30 * * * * /opt/costscale/scripts/run-board-sync.sh >> /var/log/costscale-board.log 2>&1
 # Vertex 用量。先在 .env 填 GCP_PROJECT，並把真的服務帳戶金鑰放到 /root/vertex-sa.json（見第 5 節）
 17 * * * * /opt/costscale/scripts/run-gcp-fetch.sh >> /var/log/costscale-gcp.log 2>&1
-# GCP 帳單。先在 .env 填 BQ_JOB_PROJECT，並把真的服務帳戶金鑰放到 /root/vertex-sa.json（見第 5 節）
+# GCP 帳單。先在 .env 填 BQ_JOB_PROJECT 與 BQ_TABLE_VERTEX／BQ_TABLE_AISTUDIO，並把真的服務帳戶金鑰放到 /root/vertex-sa.json（見第 5 節）
 40 6 * * * /opt/costscale/scripts/run-billing-fetch.sh >> /var/log/costscale-billing.log 2>&1
 ```
 
@@ -977,15 +1007,17 @@ chmod +x /opt/costscale/scripts/*.sh /opt/costscale/deploy/*.sh
 /opt/costscale/scripts/run-fx-fetch.sh
 ```
 
-第一次執行要先下載 `python:3.12-slim` 映像再安裝套件，會等一到數分鐘，畫面看起來像卡住，請等它跑完。最後兩行應該是類似 `匯率 1 USD = 32.97 TWD（來源 open.er-api）` 與 `今天沒有到期的訂閱扣款`，儀表板上的台幣金額就會出現。中間出現 `WARNING: Running pip as the 'root' user` 是 pip 的提醒，可以忽略。
+第一次執行要先下載 `python:3.12-slim` 映像再安裝套件，會等一到數分鐘，畫面看起來像卡住，請等它跑完。供應商的模型清單第一次要等到下一個 6 小時整點才會抓。想馬上有，手動執行一次 `python3 /opt/costscale/scripts/fetch-upstream-models.py`。
+
+上面抓匯率那一行，最後兩行應該是類似 `匯率 1 USD = 32.97 TWD（來源 open.er-api）` 與 `今天沒有到期的訂閱扣款`，儀表板上的台幣金額就會出現。中間出現 `WARNING: Running pip as the 'root' user` 是 pip 的提醒，可以忽略。
 
 ---
 
 ## 8. 發第一把虛擬金鑰，打一次看看
 
-1. 儀表板 →「應用程式」→「新增軟體」，取個名字（例如 `test-app`），模型限制先不選。
+1. 儀表板 →「軟體」→「新增軟體」，取個名字（例如 `test-app`），模型限制先不選。
 2. 畫面會顯示一次金鑰（`sk-` 開頭），**只顯示這一次**，先複製起來。
-3. 在任何一台電腦執行（金鑰與網域換成你的，模型換成你有填金鑰的那個）。儀表板總覽的上手清單第 3 步也有同樣兩段，網址與模型會自動帶好。
+3. 在任何一台電腦執行（金鑰與網域換成你的，模型換成你有填金鑰的那個）。儀表板總覽的「開始使用」第 3 步也有同樣兩段，網址與模型會自動帶好。
 
    macOS、Linux（Windows 的 Git Bash 也可以）。內容刻意用英文：Git Bash 轉送含中文的指令列時編碼會壞掉，閘道會回 `400`：
 
@@ -1005,7 +1037,7 @@ chmod +x /opt/costscale/scripts/*.sh /opt/costscale/deploy/*.sh
 
 4. 有回答就成功了。回到儀表板「總覽」，幾秒內會看到這一筆呼叫與花費。
 
-總覽頁最上方的「上手清單」會依實際狀態替這四步打勾：放入供應商金鑰、新增第一個軟體、第一次成功呼叫、排程有在跑。四步全部完成後它自己消失；想再看一次，網址後面加 `/?onboarding=1`，或到「說明」頁點「回頭看上手清單」。
+「總覽」最上面的「開始使用」會依實際狀態替每一步打勾：放入供應商金鑰、新增第一個軟體、第一次成功呼叫、排程有在跑，最後一步登記訂閱是選做。全部完成後它自己消失；想再看一次，網址後面加 `/?onboarding=1`，或到「說明」頁最上面點回頭看「開始使用」的連結。
 
 主機上也可以用指令發金鑰（給沒有瀏覽器的專案 AI 用）：
 
@@ -1013,7 +1045,7 @@ chmod +x /opt/costscale/scripts/*.sh /opt/costscale/deploy/*.sh
 /opt/costscale/scripts/issue-key.sh test-app2 "說明文字"
 ```
 
-之後要讓專案接上閘道，把 `https://llm.example.com/v1` 當成 OpenAI 相容的 base URL、虛擬金鑰當 API key 即可。「應用程式」頁每一列都有可以直接複製的接入範例。
+之後要讓專案接上閘道，把 `https://llm.example.com/v1` 當成 OpenAI 相容的 base URL、虛擬金鑰當 API key 即可。「軟體」頁每一列的「詳細」裡看得到可用的模型名稱；產生金鑰時的視窗可以複製整份接入資料。
 
 ---
 
@@ -1115,7 +1147,9 @@ powershell -ExecutionPolicy Bypass -File bridge\install-task.ps1
 curl -s -o /dev/null -w '%{http_code}\n' http://10.87.213.1:8788/health
 ```
 
-要回 `200`。然後用第 8 節的虛擬金鑰打一次 `sub-claude`（把 `model` 換成 `sub-claude`），有回答就完成了。
+要回 `200`。然後在主機的 `/opt/costscale/.env` 填 `BRIDGE_CONFIGURED=1`，照第 13 節的「改完 `.env` 怎麼生效」重建儀表板，「用量明細」的「通道狀態」才會顯示橋接通不通。
+
+讓一個軟體能用訂閱：到「軟體」頁按那一列的「詳細」→「設定訂閱額度」勾選。再用它的金鑰打一次 `sub-claude`（把第 8 節指令裡的 `model` 換成 `sub-claude`），有回答就完成了。
 
 家裡電腦關機時 `sub-*` 會打不通，這是正常的，閘道不會自動改打付費模型——要不要退回別的模型，由你的專案自己決定。電腦重新開機後若 `sub-*` 仍打不通，在主機上重啟閘道一次：
 
@@ -1136,7 +1170,7 @@ cd /opt/costscale && docker compose -f docker-compose.yml -f docker-compose.vps.
 | 專案透過閘道打的 API（虛擬金鑰） | **閘道自己記帳**，裝好第 1～8 節就有，不需要這一節 |
 | 你自己在電腦上用 Claude Code、Codex（訂閱） | 不經過閘道，要在那台電腦裝**用量收集器**才收得到 |
 
-收集器把 token 數字回報到儀表板，「總覽」頁的「訂閱省下多少」才算得出來。不會送出任何對話內容。每台有在用 CLI 的電腦各裝一次，裝幾台都可以。
+收集器把 token 數字回報到儀表板，「總覽」頁的「訂閱划不划算」才算得出來。不會送出任何對話內容。每台有在用 CLI 的電腦各裝一次，裝幾台都可以。
 
 1. 把整個 **`collector`** 資料夾複製到那台 Windows 電腦（放桌面就可以）。
 2. 雙擊 **`1-安裝.bat`**。
@@ -1161,26 +1195,138 @@ cd /opt/costscale && docker compose -f docker-compose.yml -f docker-compose.vps.
 
 ## 12. 更新到新版
 
+已經裝好、要換成新版時照著做。每一步只做一件事，前一步沒問題再做下一步。整個過程不會刪掉你的資料。裝在自己電腦上的，改看前面「在自己電腦上安裝」的「更新到新版」。
+
+### 升級步驟
+
+**第 1 步：進入安裝資料夾，確認資料庫開著。**
+
 ```bash
-cd /opt/costscale && git pull
+cd /opt/costscale
+docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile full ps db
 ```
+
+`db` 那一行的狀態是 `Up` 就可以。
+
+**第 2 步：備份資料庫與設定。**
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile full exec -T db pg_dump -U costscale -Fc costscale > /root/costscale-backup-$(date +%Y%m%d).dump
+mkdir -p /root/costscale-keep && cp .env litellm-config.yaml docker-compose.vps.yml /root/costscale-keep/
+ls -lh /root/costscale-backup-*.dump /root/costscale-keep
+```
+
+確認備份檔存在而且大小不是 0。這兩樣裡有你的全部資料、密碼與金鑰，不要傳給別人。升級做到一半要重來時，不要再備份第二次，會把你的設定蓋成新版的檔。
+
+**第 3 步：取得新版。**先看有沒有檔案被改過：
+
+```bash
+git status --short --untracked-files=no
+```
+
+**什麼都沒印出來**，代表沒有改過，直接拿新版，然後做第 4 步：
+
+```bash
+git pull
+```
+
+**有列出檔名**，代表那些檔跟原版不一樣。常見的是 `litellm-config.yaml`：在畫面上新增供應商金鑰、換模型都會改到它。先把改動收起來，拿到新版，再把改動併進新版：
+
+```bash
+git stash push
+git pull
+git stash pop
+```
+
+- 最後一行出現 `Dropped refs/stash`：併好了，新版的內容和你的改動都在，做第 4 步。
+- 畫面出現 `CONFLICT`：新版和你改到同一個地方，要自己選，做法在下面。選完才能做第 4 步。
+- `git pull` 就停下來、出現 `Not possible to fast-forward` 或 `divergent branches`：你在這個資料夾提交過東西。先執行 `git stash pop` 放回改動，停在這裡，不要做後面的步驟。
+
+**出現 `CONFLICT` 時怎麼選。**畫面會寫是哪一個檔，下面以 `litellm-config.yaml` 為例，其他檔把檔名換掉：
+
+1. 用 `nano litellm-config.yaml` 打開，找到 `<<<<<<<` 開頭的那一行。它到 `=======` 之間是新版的內容，`=======` 到 `>>>>>>>` 之間是你的內容。
+2. 留下要用的內容，兩邊都要就都留著，再把 `<<<<<<<`、`=======`、`>>>>>>>` 開頭的那三行刪掉，存檔。每一處都要做。
+3. 執行 `grep -nE '^(<<<<<<<|=======|>>>>>>>)' litellm-config.yaml`，沒有印出任何東西才算改完。
+4. 執行 `git reset -q`，再執行 `git stash drop`，收掉剛才暫存的改動。
+
+不知道怎麼選，就先用升級前的那一份：執行 `cp /root/costscale-keep/litellm-config.yaml .`，再做上面的第 4 點。原本的金鑰與模型照常能用，只是沒有新版加的內容，之後可以用 `git diff` 看差在哪裡再補。`docker-compose.vps.yml` 不要這樣做，舊的那一份會讓新版的設定缺一塊：執行 `git checkout --ours docker-compose.vps.yml` 換成新版，做上面的第 4 點，再對照 `/root/costscale-keep/` 裡的那一份，把你改過的地方改回去。
+
+**第 4 步：更新資料庫。**資料庫只在第一次建立時自動執行 `db/init/`，之後的新檔由這支工具補上。它會自己判斷哪些已經套用過，**以前手動套過的不會重做**：
+
+```bash
+bash scripts/migrate.sh up
+```
+
+畫面會先列出要套用哪些更新，問你時輸入 `yes` 再按 Enter。成功時最後一行是下面其中一句（數字依版本不同）：
+
+```
+完成：套用了 3 支，資料庫已經是最新版。
+資料庫已經是最新版，不需要套用任何東西。
+```
+
+**第 5 步：重建。**
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile full up -d --build
 ```
 
-**新版如果多了 `db/init/` 底下的 SQL 檔，要手動套用一次。** 資料庫只在第一次建立時自動執行那個資料夾，之後不會再跑。例如新增了 `28-xxx.sql`：
+要等幾分鐘。設定有變的服務會重建，閘道重建時約 30 秒打不通。上面那一行看不出 `litellm-config.yaml` 的內容變了，所以再讓閘道重讀一次：
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.vps.yml exec -T db psql -U costscale -d costscale < db/init/28-xxx.sql
+docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile full restart litellm
 ```
 
-`git pull` 之前可以用 `git diff --stat HEAD origin/main -- db/init` 看有沒有新的 SQL 檔。
+**第 6 步：確認。**登入儀表板，各頁看得到原本的資料。再執行：
 
-#### 舊版升上來一定要套的：`29` 到 `33`
+```bash
+bash scripts/migrate.sh status
+```
 
-這五支改的是**訂閱金額怎麼算**。不套的話程式不會出錯、畫面也不會有破綻，
-只是金額一直是錯的——這是最難發現的那種壞法，所以單獨點名：
+每一支前面都寫「已套用」，最後一行的「未套用」與「無法判斷」都是 0，就完成了。
+
+### 失敗怎麼辦
+
+| 看到什麼 | 怎麼做 |
+|---|---|
+| `找不到正在執行的資料庫容器` | 回到第 1 步，確認 `db` 是 `Up`。本機安裝模式執行 `docker compose up -d db` |
+| `失敗：停在 某某.sql` | 失敗的那一支沒有改到任何東西，前面成功的會保留。看畫面上 `ERROR` 那一行的原因，處理好再執行一次同一個指令，會從那一支接著做 |
+| `無法判斷` | 這次什麼都沒有改。照畫面上的說明，用 `apply` 或 `mark` 指定那一支 |
+| `另一個升級正在進行` | 有另一個視窗正在升級，等它結束再做 |
+| `提醒門檻是 95% 以上` | 照畫面上印出的指令做，再重新執行 |
+| `內容與當時不同` | 那一支檔案在套用之後被改過，不會自動重跑，不影響使用 |
+| 儀表板打不開 | 執行 `docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile full logs --tail 50 dashboard` 看原因 |
+
+**把資料庫還原到升級前**（會丟掉備份之後新增的所有資料，只在確定需要時做）。一行一行依序執行，最後一行的檔名換成你的備份檔：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile full stop dashboard litellm
+docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile full exec -T db dropdb -U costscale --force costscale
+docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile full exec -T db createdb -U costscale costscale
+docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile full exec -T db pg_restore -U costscale -d costscale < /root/costscale-backup-日期.dump
+docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile full start dashboard litellm
+```
+
+還原只還原資料庫，程式仍是新版。
+
+### 各版本要另外做的事
+
+從很久以前的版本升上來時，由新到舊看一次，每一段只要做一次。
+
+#### 2026-12-25 之後的版本：新的導覽、資料庫更新工具
+
+- **導覽改成 7 項**：總覽、軟體（原本的應用程式）、金鑰與模型（原本的金鑰管理）、訂閱、預算告警、用量明細、專案看板。原本的模型路由、CLI 用量、請求紀錄、GCP 帳單都在「用量明細」裡面，舊網址會自動轉過去。
+- **各種橫幅合併成「待處理事項」**，上手清單改名「開始使用」。
+- **多了 `scripts/migrate.sh`**，資料庫更新不用再手動一支一支套。
+- **閘道網址的欄位改名 `PUBLIC_GATEWAY_URL`**。`.env` 裡舊的 `GATEWAY_PUBLIC_URL` 照樣讀得到，不改也可以。
+- **有裝訂閱橋接的**，在 `.env` 加一行 `BRIDGE_CONFIGURED=1`。沒加的話橋接照常能用，只是「通道狀態」會寫「未啟用」，斷線時不會提醒。
+- **排程多一行**：抓供應商的模型清單，「金鑰與模型」頁換模型時要用。用安裝腳本裝的，重跑一次 `bash /opt/costscale/scripts/install.sh`（帶原本的選項）會自動加上；手動裝的，用 `crontab -e` 照第 7 節加上 `fetch-upstream-models.py` 那一行。
+- **有抓 GCP 帳單、而且改過 `scripts/run-billing-fetch.sh` 的**，資料表名稱改填在 `.env` 的 `BQ_TABLE_VERTEX` 與 `BQ_TABLE_AISTUDIO`，那支腳本不用再改。
+- **用量收集器沒有預設網址了**：沒設定網址時不會送出任何資料。照 `collector/README.md` 裝過的不受影響。
+- `.env` 多了幾個選用欄位（`FOOTER_TEXT`、`PUBLIC_DASHBOARD_URL`、`COSTSCALE_INSTALL_DIR`、`GITHUB_TOKENS` 等），用途寫在 `.env.example`，不填照常運作。
+
+#### 訂閱金額的算法：`29` 到 `33`
+
+這五支改的是**訂閱金額怎麼算**，`migrate.sh` 會自動套用。沒套的話程式不會出錯、畫面也不會有破綻，只是金額一直是錯的：
 
 | 檔案 | 不套的後果 |
 |---|---|
@@ -1201,7 +1347,7 @@ docker compose -f docker-compose.yml -f docker-compose.vps.yml exec -T db psql -
 #### 2026-11-24 之後的版本：閘道只載入有真金鑰的部署、安全警告橫幅
 
 - **閘道的進入點換成 `scripts/litellm-entry.py`**：閘道啟動時，把「金鑰還是佔位字、而且同一個模型名底下還有真金鑰」的部署從暫存設定檔拿掉（`litellm-config.yaml` 本身不動）。只填一把 Gemini 或 Groq 金鑰時，不會再因為隨機輪到佔位字而回 `401`，或連續失敗後整組冷卻回 `429`（`No deployments available`）。每個多把金鑰的欄位都填滿時，沒有任何部署被拿掉，行為與以前相同。更新後第一次 `up -d --build` 會把閘道重建一次（約 30 秒不通）。這個進入點在雲端主機與本機模式都生效；補上第 2 把金鑰的做法不變（`apply-upstream-key.py` 與設定工具都會重建閘道）。
-- **儀表板每一頁最上方多了安全警告橫幅**：`AUTH_DISABLED=1`、`LITELLM_MASTER_KEY` 或資料庫密碼還是範本值時顯示，並在啟動紀錄留 `[security] 警告`。不阻擋啟動。處理方式見第 13 節的「把範本值換掉」。
+- **儀表板每一頁最上方多了安全警告**（現在列在「待處理事項」）：`AUTH_DISABLED=1`、`LITELLM_MASTER_KEY` 或資料庫密碼還是範本值時顯示，並在啟動紀錄留 `[security] 警告`。不阻擋啟動。處理方式見第 13 節的「把範本值換掉」。
 - **本機模式的排程容器固定安裝 `psycopg` 3.3.9**，不再跟著 PyPI 最新版走。
 
 #### 2026-11-23 之後的版本：帳號密碼登入
@@ -1233,10 +1379,10 @@ nginx -t && systemctl reload nginx
 開頭的 `20 5 * * *` 改成 `20 * * * *`。新版腳本用台北時間判斷「今天」，
 沒改排程也能照常運作，只是補不到當天晚新增的訂閱。
 
-#### 2026-11-21 之後的版本：重新套一次 `34`
+#### 2026-11-21 之後的版本：`34` 多一個欄位
 
 `34-credit-pools.sql` 結尾多了一句，替「贈金餘額」加上 `gcp_project` 欄位。
-整支檔案可以重複執行，照上面的指令再套一次就好。**不套的話「GCP 帳單」頁的贈金餘額會變成空的、低餘額橫幅也不會出現**
+第 4 步的 `migrate.sh` 會發現缺這個欄位並補上。**不套的話「GCP 帳單」頁的贈金餘額會變成空的、餘額過低也不會提醒**
 （程式會讀這個欄位，欄位不存在時整個查詢失敗）。
 
 套完之後，在資料庫把每個贈金帳號底下的 GCP 專案 ID 填進去（多個用逗號分隔），
@@ -1301,15 +1447,15 @@ cd /opt/costscale && bash scripts/run-fx-fetch.sh
 
 **2026-11 版：訂閱模型選單、每日失效檢查**。沒有新的 SQL 檔，但要做三件事：
 
-1. `litellm-config.yaml` 是你自己的檔案，`git pull` 不會改它。把新版範本裡
-   「訂閱模型選單」那一段（`sub-claude-fable` 開始的 16 個部署）複製到你的設定檔，
+1. 打開 `litellm-config.yaml`，看有沒有「訂閱模型選單」那一段（`sub-claude-fable` 開始的 16 個部署）。
+   沒有的話，用 `git show HEAD:litellm-config.yaml` 看新版的內容，把那一段複製進去，
    再重啟閘道：`docker restart costscale-litellm-1`。
 2. 重啟家用主機上的橋接，讓它讀到新的 `bridge/server.js` 與 `bridge/model-check.js`。
    失效通知要靠使用者環境變數 `COSTSCALE_VPS_SSH`（第 9 節已設定過就不用再設）。
-3. 到「應用程式」頁按一次「重新同步白名單」，已授權訂閱的軟體才會拿到新的模型名稱。
+3. 到「軟體」頁最下面打開「重新同步可用模型」，按「重新同步全部軟體」，已授權訂閱的軟體才會拿到新的模型名稱。
 
-**「重新同步白名單」的行為改了**：以前會把閘道上全部非訂閱模型開給每個軟體，
-現在保留各軟體目前勾選的模型，只拿掉已不存在的名字。新增的 API 模型要到該軟體的「模型」逐一勾選。
+**重新同步的行為改了**：以前會把閘道上全部非訂閱模型開給每個軟體，
+現在保留各軟體目前勾選的模型，只拿掉已不存在的名字。新增的 API 模型要到「軟體」頁，按那一列的「詳細」→「設定可用模型」逐一勾選。
 
 ---
 
@@ -1325,19 +1471,19 @@ cd /opt/costscale && bash scripts/run-fx-fetch.sh
 | 改了密碼，舊密碼還登得進去 | 改完 `.env` 沒有 `up -d dashboard`（`restart` 不會讀新值） | 照下方「改完 `.env` 怎麼生效」重建儀表板 |
 | 用 Google 登入後回到登入頁 | 你的帳號不在 `AUTH_ALLOWED_EMAILS`（帳號密碼登入不受這個清單影響） | 加進 `.env` 後，照下方「改完 `.env` 怎麼生效」重建儀表板 |
 | Google 登入顯示 `redirect_uri_mismatch` | OAuth 的重新導向 URI 與 `AUTH_URL` 不一致 | 第 4 節的網址要與 `AUTH_URL` 完全相同 |
-| 專案收到 `401` | 虛擬金鑰錯了或已撤銷 | 到「應用程式」頁重新簽發 |
-| 專案收到 `429`，訊息含 `budget_exceeded` | 那個軟體超過了它的每月上限 | 到「應用程式」頁提高或解除上限。**專案端不要自動重試這個錯誤** |
-| `400 no healthy deployments` | 那個模型沒有可用的上游金鑰，或 `sub-*` 橋接沒連上 | 檢查 `.env` 的金鑰；橋接見第 9.6 節 |
+| 專案收到 `401` | 虛擬金鑰錯了或已撤銷 | 到「軟體」頁按那一列的「詳細」→「重新簽發金鑰」 |
+| 專案收到 `429`，訊息含 `budget_exceeded` | 那個軟體超過了它的每月上限 | 到「軟體」頁按那一列的「詳細」→「調整每月硬上限」。**專案端不要自動重試這個錯誤** |
+| `400 no healthy deployments` | 那個模型沒有可用的供應商金鑰，或 `sub-*` 橋接沒連上 | 檢查 `.env` 的金鑰，改過的話照下方「改完 `.env` 怎麼生效」重建閘道；橋接見第 9.6 節 |
 | `sub-*` 回 `429`，訊息在講額度 | 橋接的額度保留線：該訂閱剩餘不到 20% | 等額度重設，或改走 API 模型 |
-| 「新增上游金鑰」一直停在排隊中 | 第 7 節的 `apply-upstream-key.py` 排程沒裝，或 spool 目錄權限不對（本機安裝模式沒有這支排程，儀表板會直接說明本機做法，不會排隊） | 補排程；重做第 5 節的 `chown` |
+| 新增金鑰或換模型一直停在排隊中 | 第 7 節的 `apply-upstream-key.py` 排程沒裝，或 spool 目錄權限不對（本機安裝模式沒有這支排程，儀表板會直接說明本機做法，不會排隊） | 補排程；重做第 5 節的 `chown` |
 | `docker compose up` 報 `Pool overlaps` | 主機本身的網路也用 10.87.213.0/24 | 見第 9.1 節 |
 | 儀表板金額全是 0 | 還沒有任何呼叫經過閘道 | 先做第 8 節 |
 
 ### 把範本值換掉
 
-儀表板每一頁最上方出現紅框橫幅時（以及啟動紀錄裡有 `[security] 警告`），表示下面三項有一項需要處理。三項都不會阻擋啟動，只是提醒。
+「待處理事項」出現下面三項時（以及啟動紀錄裡有 `[security] 警告`），表示有一項需要處理。三項都不會阻擋啟動，只是提醒。按那一列的「怎麼修」，畫面會直接列出可以複製的步驟。
 
-| 橫幅 | 意思 | 怎麼辦 |
+| 待處理事項 | 意思 | 怎麼辦 |
 |---|---|---|
 | 登入檢查已關閉 | `AUTH_DISABLED=1` | 把 `.env` 的 `AUTH_DISABLED` 改成 `0`，重建儀表板（見下一節）。這個開關只該用在測試 |
 | 主金鑰是範本值 | `LITELLM_MASTER_KEY` 還是 `sk-change-me` 這類公開預設值：知道預設值的人連得到閘道，就能用管理介面發金鑰、查看全部紀錄 | 雲端主機：執行 `bash /opt/costscale/scripts/install.sh`，它發現範本值會換成新的亂數並重建服務。本機：執行設定工具選 `1`，再 `docker compose up -d`。閘道會重建，約 30 秒內打不通 |
@@ -1359,10 +1505,10 @@ docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile full up
 
 跑完重新做第 5 節的「確認」。
 
-完整的操作說明在儀表板右上角的「使用說明」。
+完整的操作說明在儀表板右上角的「說明」。
 
 ---
 
 ## 14. 在自己電腦上開發儀表板
 
-見 `dashboard/README.md`。只提醒一件事：單獨執行 `npx tsc --noEmit` 做型別檢查之前，要先執行一次 `npx next typegen`，否則會出現一堆 `RouteContext` 找不到的錯誤。`npm run build` 會自己處理，不受影響。
+見 `dashboard/README.md`。只提醒一件事：型別檢查用 `npm run typecheck`，它會先產生路由的型別再檢查。直接執行 `npx tsc --noEmit` 會出現一堆 `RouteContext` 找不到的錯誤。

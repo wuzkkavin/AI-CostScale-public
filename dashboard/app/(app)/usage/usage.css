@@ -1,0 +1,495 @@
+/* 「用量明細」三個頁籤專用樣式，class 一律 usage- 開頭。 */
+
+/* ── 分段切換：框起來的小按鈕，和上層的底線頁籤分得開 ── */
+.usage-viewbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs) var(--space-sm);
+  margin-top: var(--space-sm);
+}
+.usage-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-btn);
+  background: var(--paper-3);
+}
+.usage-seg a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 0.9rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.usage-seg a:hover {
+  color: var(--ink);
+}
+.usage-seg a[aria-current="page"] {
+  border-color: var(--rule);
+  background: var(--paper-2);
+  font-weight: 600;
+  color: var(--ink);
+}
+.usage-scope,
+.usage-note,
+.usage-head p {
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+/* ── 區塊標題與說明 ───────────────── */
+.usage-head {
+  margin-bottom: var(--space-xs);
+}
+.usage-note {
+  margin-top: var(--space-xs);
+}
+.usage-note a,
+.usage-head a,
+.ledger-note a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.usage-gap {
+  margin-top: var(--space-sm);
+}
+.usage-stack:not(:empty) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+}
+.usage-good {
+  color: var(--c-free-text);
+}
+.usage-warn {
+  color: var(--warn-text);
+}
+.usage-bad {
+  color: var(--neg-text);
+}
+/* 標色的列底色較深，用亮一級的字色才夠清楚 */
+.row-flagged .usage-bad {
+  color: var(--crit-text);
+}
+/* 有標色列的表格，第一欄整欄往內縮，字才不會貼著左側紅線；手機的卡片自己有內距 */
+@media (min-width: 601px) {
+  table.ledger.usage-table:has(> tbody > tr.row-flagged) > * > tr:not(.req-detail) > :first-child {
+    padding-left: 0.75rem;
+  }
+}
+.usage-muted {
+  color: var(--ink-2);
+}
+.usage-url {
+  overflow-wrap: anywhere;
+}
+.usage-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding-left: 1.3rem;
+  font-size: var(--text-sm);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.usage-steps code {
+  margin: 0 0.25em;
+  font-family: var(--font-mono);
+}
+
+/* ── 統計帶 ───────────────────────── */
+.ledger-strip.usage-strip {
+  margin-top: 0;
+}
+.usage-strip .hero-figure {
+  font-size: var(--text-stat);
+}
+.usage-strip .ledger-cell {
+  padding-block: var(--space-sm);
+}
+/* 數字的標題，和總覽同一種樣式 */
+.usage-figlabel {
+  margin-bottom: 0.6rem;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.4;
+}
+.usage-figlabel span {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.usage-when {
+  font-size: var(--text-md);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 表格 ─────────────────────────── */
+table.ledger.usage-table :is(td, th) {
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+}
+table.ledger.usage-table td {
+  padding-block: 0.55rem;
+  line-height: 1.5;
+}
+table.ledger.usage-table th {
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--ink-2);
+}
+table.ledger.usage-table td small,
+.usage-swap small {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--ink-2);
+}
+table.ledger.usage-table :is(td, th).usage-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+table.ledger.usage-table td.usage-num {
+  white-space: nowrap;
+}
+
+/* 跳到錨點時，上方留一點空 */
+.usage-anchor,
+#credits {
+  scroll-margin-top: var(--space-sm);
+}
+.usage-below {
+  margin-bottom: var(--space-sm);
+}
+/* 贈金：每一列的設定按鈕 */
+.usage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+/* 每天的費用：文字是網頁文字，在圖的外面，不會壓到線 */
+.usage-chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.4rem 0.75rem;
+  margin: 0;
+  padding-top: 0.6rem;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.usage-chart span {
+  position: absolute;
+  white-space: nowrap;
+}
+.usage-chart-y {
+  position: relative;
+  min-width: 4rem;
+}
+.usage-chart-y span {
+  right: 0;
+  transform: translateY(-50%);
+}
+.usage-chart-plot {
+  position: relative;
+  height: 7.5rem;
+}
+.usage-chart-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.usage-chart-plot :is(line, polyline) {
+  vector-effect: non-scaling-stroke;
+}
+.usage-chart-plot line {
+  stroke: var(--rule-soft);
+}
+.usage-chart-plot .usage-axis {
+  stroke: var(--rule);
+}
+.usage-chart-plot polyline {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.usage-chart-plot polygon {
+  fill: var(--accent-dim);
+}
+.usage-chart-plot rect {
+  fill: transparent;
+}
+.usage-chart-plot rect:hover {
+  fill: var(--rule-soft);
+}
+.usage-chart-plot i {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border: 2px solid var(--paper-2);
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
+}
+.usage-chart-x {
+  position: relative;
+  grid-column: 2;
+  height: 1.4em;
+}
+.usage-chart-x span {
+  transform: translateX(-50%);
+}
+.usage-chart-x [data-at="start"] {
+  transform: none;
+}
+.usage-chart-x [data-at="end"] {
+  transform: translateX(-100%);
+}
+/* 平板：四個數字排成兩欄 */
+@media (min-width: 601px) and (max-width: 900px) {
+  .ledger-strip.usage-strip {
+    grid-template-columns: 1fr 1fr;
+    column-gap: var(--space-md);
+  }
+  .usage-strip .ledger-cell:nth-child(2) {
+    border-top: none;
+  }
+}
+/* 左欄疊放折線圖與「依軟體」，和右欄的長表格並排 */
+.usage-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+.usage-col > :last-child {
+  flex: 1;
+}
+@media (min-width: 901px) {
+  .usage-cols {
+    grid-template-columns: 1fr 1.15fr;
+  }
+}
+
+/* ── 換模型試算：一個軟體一列，點開看全部選項 ── */
+.usage-swap-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.1fr) minmax(0, 0.8fr);
+  gap: 0 var(--space-sm);
+  padding-left: 1.4rem;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.usage-swap-head {
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink-2);
+}
+.usage-swap-head > :is(:nth-child(2), :nth-child(4), :nth-child(5)),
+.usage-swap-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.usage-swap-row {
+  border-bottom: 1px solid var(--rule-soft);
+}
+.usage-swap-row:last-child {
+  border-bottom: none;
+}
+.usage-swap-row > summary {
+  position: relative;
+  padding-block: 0.55rem;
+  cursor: pointer;
+  list-style: none;
+}
+.usage-swap-row > summary::-webkit-details-marker {
+  display: none;
+}
+.usage-swap-row > summary::before {
+  content: "";
+  position: absolute;
+  left: 0.2rem;
+  top: 0.95rem;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-right: 2px solid var(--ink-2);
+  border-bottom: 2px solid var(--ink-2);
+  transform: rotate(-45deg);
+}
+.usage-swap-row[open] > summary::before {
+  transform: rotate(45deg);
+}
+.usage-swap-row > summary:hover {
+  background: var(--paper-3);
+}
+.usage-swap-app {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.usage-swap-model {
+  overflow-wrap: anywhere;
+}
+.usage-swap-body {
+  padding: 0 0 var(--space-sm) 1.4rem;
+}
+/* 桌機有表頭，每一格的名稱只給報讀軟體；手機才顯示出來 */
+.usage-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── 只有一把金鑰的模型：依供應商分組 ── */
+.usage-models > div {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 0.3rem var(--space-sm);
+  padding-block: 0.6rem;
+  border-top: 1px solid var(--rule-soft);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+.usage-models dt {
+  font-weight: 600;
+}
+.usage-models dt span {
+  display: block;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.usage-models dd {
+  margin: 0;
+}
+.usage-models ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.usage-models li {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--rule-soft);
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .usage-seg a {
+    min-height: 2.5rem;
+  }
+}
+
+/* ── 手機：表格每列改成一張卡片，每一格前面標出欄名 ── */
+@media (max-width: 600px) {
+  .usage-viewbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .usage-seg a {
+    flex: 1;
+    justify-content: center;
+    padding: 0 0.4rem;
+  }
+  .table-scroll table.ledger.usage-table,
+  .usage-table > tbody,
+  .usage-table > tbody > tr {
+    display: block;
+  }
+  .usage-table > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .usage-table > tbody > tr {
+    padding-block: 0.6rem;
+    border-bottom: 1px solid var(--rule-soft);
+  }
+  .usage-table > tbody > tr:last-child {
+    border-bottom: none;
+  }
+  .usage-table > tbody > tr.row-flagged {
+    padding-inline: 0.6rem;
+    background: var(--crit-dim);
+    box-shadow: inset 2px 0 0 var(--crit);
+  }
+  .table-scroll table.ledger.usage-table td {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    min-width: 0;
+    padding: 0.1rem 0;
+    border: none;
+    background: none;
+    box-shadow: none;
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .table-scroll table.ledger.usage-table td:first-child {
+    display: block;
+    min-width: 0;
+    padding-bottom: 0.25rem;
+    font-size: var(--text-base);
+    text-align: left;
+  }
+  .usage-table td[data-label]::before {
+    content: attr(data-label);
+    flex: none;
+    max-width: 55%;
+    color: var(--ink-2);
+    text-align: left;
+  }
+
+  .table-scroll table.ledger.usage-table td.usage-skip {
+    display: none;
+  }
+
+  .usage-swap-head {
+    display: none;
+  }
+  .usage-swap-row > summary.usage-swap-cols {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+  .usage-swap-row > summary > :is(.usage-swap-num, .usage-swap-model) {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    text-align: right;
+  }
+  .usage-swap .usage-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    flex: none;
+    color: var(--ink-2);
+  }
+  .usage-swap-body {
+    padding-left: 0;
+  }
+  .usage-models > div {
+    grid-template-columns: 1fr;
+  }
+}

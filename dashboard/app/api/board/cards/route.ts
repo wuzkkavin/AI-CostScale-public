@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth-guard";
 import { getPool } from "@/lib/db";
-import { writeStatusJson, lastCommitDate } from "@/lib/board-write";
+import { BoardSaveError, lastCommitDate, saveCardEdit, saveGithubEdit } from "@/lib/board-write";
+import { badUrlText, normalizeField, parseEdit, type EditField } from "@/lib/board-merge";
+import { isGithubCard } from "@/lib/board-view";
+import { isHttpUrl } from "@/lib/http-url";
+import { taipeiDay } from "@/lib/range";
+import { readJsonObject } from "@/lib/api-input";
 
 export const dynamic = "force-dynamic";
 
@@ -13,16 +18,22 @@ export const dynamic = "force-dynamic";
  *   owner/repo GitHub 專案    → **寫回該 repo 的 doc/status.json**，資料庫只是快取
  *
  * 第三種是關鍵：GitHub 卡的真相在 repo 裡，只改快取會在下次同步被蓋掉。
- * 這與 App Hub 的 functions/api/status.js 是同一套規則。
+ * 編輯一律只動改過的欄位，其餘照最新內容保留；同一欄在別處也被改過時回 409，不寫。
  */
 
 type Body = Record<string, unknown>;
 
+/** 資料庫出錯時回看得懂的中文訊息，細節只留在伺服器紀錄裡。 */
+function dbFailure(what: string, err: unknown) {
+  console.error(`看板卡片${what}失敗`, err);
+  return NextResponse.json(
+    { error: `${what}失敗：資料庫暫時連不上或寫入出錯，請稍後再試。` },
+    { status: 500 }
+  );
+}
+
 function str(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
-}
-function arr(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
 }
 
 function slug(name: string): string {
@@ -36,113 +47,102 @@ function slug(name: string): string {
   );
 }
 
-/** 從請求整理出一份乾淨的卡片資料，三種卡片共用。 */
+/** 新增卡片時，從請求整理出一份乾淨的卡片資料。 */
 function normalize(body: Body) {
-  const status = str(body.status) || "planned";
+  const name = str(body.name);
+  const field = (f: EditField) => normalizeField(f, body[f]);
   return {
-    name: str(body.name),
-    title: str(body.title) || str(body.name),
-    status: ["planned", "in-progress", "done"].includes(status) ? status : "planned",
-    category: str(body.category),
-    host: str(body.host),
-    path: str(body.path),
-    summary: str(body.summary),
-    progress: str(body.progress),
-    notes: str(body.notes),
-    apps: arr(body.apps).map((x) => String(x).trim()).filter(Boolean),
-    links: arr(body.links)
-      .map((l) => {
-        const o = l as Record<string, unknown>;
-        return { label: str(o?.label), url: str(o?.url) };
-      })
-      .filter((l) => l.url),
-    cycles: arr(body.cycles).map((c) => {
-      const o = c as Record<string, unknown>;
-      return { start: str(o?.start), end: str(o?.end), note: str(o?.note) };
-    }),
-    tags: arr(body.tags).map((x) => String(x).trim()).filter(Boolean),
-    updatedAt: str(body.updatedAt) || new Date().toISOString().slice(0, 10),
+    name,
+    title: field("title") || name,
+    status: field("status"),
+    category: field("category"),
+    host: field("host"),
+    path: field("path"),
+    summary: field("summary"),
+    progress: field("progress"),
+    notes: field("notes"),
+    apps: field("apps"),
+    links: field("links"),
+    cycles: field("cycles"),
+    tags: field("tags"),
+    updatedAt: str(body.updatedAt) || taipeiDay(new Date()),
   };
 }
 
-/** POST：新增草稿，或就地編輯任一種卡片（帶 id 就是編輯）。 */
+/**
+ * 編輯既有的卡片。只收「改過的欄位」與「使用者動手之前看到的值」，
+ * 合併時才分得出哪些是使用者改的、哪些在別處被改過。
+ */
+async function saveEdit(id: string, body: Body) {
+  const parsed = parseEdit(body);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const github = isGithubCard(id);
+  let notice: string;
+  try {
+    notice = await (github ? saveGithubEdit : saveCardEdit)(id, parsed.edit);
+  } catch (err) {
+    if (err instanceof BoardSaveError) {
+      return NextResponse.json(
+        { error: err.message, ...(err.conflicts ? { conflicts: err.conflicts } : {}) },
+        { status: err.status }
+      );
+    }
+    return dbFailure("儲存", err);
+  }
+  const more = notice ? { notice } : {};
+  if (github) return NextResponse.json({ ok: true, target: "github", ...more });
+  return NextResponse.json({ ok: true, id, target: id.startsWith("push:") ? "pushed" : "draft", ...more });
+}
+
+/** POST：新增草稿（{ name, … }），或編輯任一種卡片（{ id, changes, base }）。 */
 export async function POST(request: NextRequest) {
   const guard = await requireSession();
   if (guard) return guard;
 
-  let body: Body;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "body 不是合法 JSON" }, { status: 400 });
-  }
+  const parsed = await readJsonObject(request, "body 不是合法 JSON");
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const body = parsed.body;
+  const id = str(body.id);
+  if (id) return saveEdit(id, body);
 
   const data = normalize(body);
   if (!data.name) return NextResponse.json({ error: "請填專案名稱" }, { status: 400 });
-
-  const id = str(body.id);
-  const client = getPool();
-
-  // GitHub 卡：寫回 repo 的 doc/status.json，真相在那裡。
-  if (id && id.includes("/") && !id.startsWith("draft:") && !id.startsWith("push:")) {
-    try {
-      // completedAt 沿用既有值，不要用「按下編輯的今天」蓋掉歷史。
-      const { rows } = await client.query(
-        `SELECT status_json FROM costscale.board_github WHERE repo = $1`,
-        [id]
-      );
-      const prev = (rows[0]?.status_json ?? {}) as Record<string, unknown>;
-      await writeStatusJson(id, { ...data, completedAt: prev.completedAt ?? null });
-      // 寫回後快取立刻更新，不然畫面要等下一次同步才會變。
-      await client.query(
-        `UPDATE costscale.board_github SET status_json = $2 WHERE repo = $1`,
-        [id, JSON.stringify({ ...data, completedAt: prev.completedAt ?? null })]
-      );
-      return NextResponse.json({ ok: true, target: "github" });
-    } catch (err) {
-      return NextResponse.json(
-        { error: err instanceof Error ? err.message : "寫回 GitHub 失敗" },
-        { status: 500 }
-      );
-    }
+  const badLinks = (data.links as { label: string; url: string }[]).filter((l) => !isHttpUrl(l.url));
+  if (badLinks.length) {
+    return NextResponse.json({ error: badUrlText(badLinks.map((l) => l.label || l.url)) }, { status: 400 });
   }
+  const cardId = `draft:d_${slug(data.name)}_${Date.now().toString(36)}`;
+  const source = "draft";
 
-  // 草稿與本機推送卡：寫 board_cards。
-  const isDraft = id ? id.startsWith("draft:") : true;
-  const cardId = id || `draft:d_${slug(data.name)}_${Date.now().toString(36)}`;
-  const source = isDraft ? "draft" : "pushed";
-
-  await client.query(
-    `INSERT INTO costscale.board_cards
-       (id, source, name, title, status, category, host, path, summary, progress, notes,
-        apps, links, cycles, tags, updated_at, created_at, raw)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,now(),$17)
-     ON CONFLICT (id) DO UPDATE SET
-       name=EXCLUDED.name, title=EXCLUDED.title, status=EXCLUDED.status,
-       category=EXCLUDED.category, host=EXCLUDED.host, path=EXCLUDED.path,
-       summary=EXCLUDED.summary, progress=EXCLUDED.progress, notes=EXCLUDED.notes,
-       apps=EXCLUDED.apps, links=EXCLUDED.links, cycles=EXCLUDED.cycles, tags=EXCLUDED.tags,
-       updated_at=EXCLUDED.updated_at, raw=EXCLUDED.raw`,
-    [
-      cardId,
-      source,
-      data.name,
-      data.title,
-      data.status,
-      data.category,
-      data.host,
-      data.path,
-      data.summary,
-      data.progress,
-      data.notes,
-      JSON.stringify(data.apps),
-      JSON.stringify(data.links),
-      JSON.stringify(data.cycles),
-      JSON.stringify(data.tags),
-      data.updatedAt,
-      JSON.stringify({ ...data, id: cardId, source }),
-    ]
-  );
+  try {
+    await getPool().query(
+      `INSERT INTO costscale.board_cards
+         (id, source, name, title, status, category, host, path, summary, progress, notes,
+          apps, links, cycles, tags, updated_at, created_at, raw)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,now(),$17)`,
+      [
+        cardId,
+        source,
+        data.name,
+        data.title,
+        data.status,
+        data.category,
+        data.host,
+        data.path,
+        data.summary,
+        data.progress,
+        data.notes,
+        JSON.stringify(data.apps),
+        JSON.stringify(data.links),
+        JSON.stringify(data.cycles),
+        JSON.stringify(data.tags),
+        data.updatedAt,
+        JSON.stringify({ ...data, id: cardId, source }),
+      ]
+    );
+  } catch (err) {
+    return dbFailure("儲存", err);
+  }
   return NextResponse.json({ ok: true, id: cardId, target: source });
 }
 
@@ -151,23 +151,23 @@ export async function DELETE(request: NextRequest) {
   const guard = await requireSession();
   if (guard) return guard;
 
-  let body: Body;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "body 不是合法 JSON" }, { status: 400 });
-  }
+  const parsed = await readJsonObject(request, "body 不是合法 JSON");
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const body = parsed.body;
   const id = str(body.id);
   if (!id) return NextResponse.json({ error: "缺少 id" }, { status: 400 });
   if (!id.startsWith("draft:") && !id.startsWith("push:")) {
     return NextResponse.json(
-      { error: "GitHub 專案不能從看板刪除，請到設定取消追蹤。" },
+      { error: "GitHub 專案不能從看板刪除，請到「看板設定」取消追蹤。" },
       { status: 400 }
     );
   }
 
-  const client = getPool();
-  await client.query(`DELETE FROM costscale.board_cards WHERE id = $1`, [id]);
+  try {
+    await getPool().query(`DELETE FROM costscale.board_cards WHERE id = $1`, [id]);
+  } catch (err) {
+    return dbFailure("刪除", err);
+  }
   return NextResponse.json({ ok: true });
 }
 
@@ -182,12 +182,9 @@ export async function PATCH(request: NextRequest) {
   const guard = await requireSession();
   if (guard) return guard;
 
-  let body: Body;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "body 不是合法 JSON" }, { status: 400 });
-  }
+  const parsed = await readJsonObject(request, "body 不是合法 JSON");
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const body = parsed.body;
   const id = str(body.id);
   const action = str(body.action);
   if (!id) return NextResponse.json({ error: "缺少 id" }, { status: 400 });
@@ -197,10 +194,26 @@ export async function PATCH(request: NextRequest) {
 
   const client = getPool();
   const nextStatus = action === "complete" ? "done" : "in-progress";
+  const gone = () => NextResponse.json({ error: "這張卡片已經被刪掉或不再追蹤，沒有移動。請重新整理這一頁。" }, { status: 404 });
 
   if (id.startsWith("draft:") || id.startsWith("push:")) {
-    await client.query(`UPDATE costscale.board_cards SET status = $2 WHERE id = $1`, [id, nextStatus]);
+    try {
+      const { rows } = await client.query(
+        `UPDATE costscale.board_cards SET status = $2 WHERE id = $1 RETURNING id`,
+        [id, nextStatus]
+      );
+      if (!rows.length) return gone();
+    } catch (err) {
+      return dbFailure("更新狀態", err);
+    }
     return NextResponse.json({ ok: true, status: nextStatus });
+  }
+
+  try {
+    const { rows } = await client.query(`SELECT repo FROM costscale.board_github WHERE repo = $1`, [id]);
+    if (!rows.length) return gone();
+  } catch (err) {
+    return dbFailure("更新狀態", err);
   }
 
   let endDate: string | null = null;
@@ -211,12 +224,16 @@ export async function PATCH(request: NextRequest) {
       endDate = null;
     }
   }
-  await client.query(
-    `INSERT INTO costscale.board_overrides (repo, status, end_date, raw)
-     VALUES ($1,$2,$3,$4)
-     ON CONFLICT (repo) DO UPDATE SET
-       status=EXCLUDED.status, end_date=EXCLUDED.end_date, raw=EXCLUDED.raw, imported_at=now()`,
-    [id, nextStatus, endDate, JSON.stringify({ status: nextStatus, endDate })]
-  );
+  try {
+    await client.query(
+      `INSERT INTO costscale.board_overrides (repo, status, end_date, raw)
+       VALUES ($1,$2,$3,$4)
+       ON CONFLICT (repo) DO UPDATE SET
+         status=EXCLUDED.status, end_date=EXCLUDED.end_date, raw=EXCLUDED.raw, imported_at=now()`,
+      [id, nextStatus, endDate, JSON.stringify({ status: nextStatus, endDate })]
+    );
+  } catch (err) {
+    return dbFailure("更新狀態", err);
+  }
   return NextResponse.json({ ok: true, status: nextStatus, endDate });
 }

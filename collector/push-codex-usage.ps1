@@ -19,7 +19,7 @@
   2. 送上去的是累計值，伺服器端以 (source, session_id) 覆寫而不是累加。
      跑幾次都不會重複計算，可以放心排程。
   3. 參數不要取名 $Args。那是 PowerShell 的自動變數，函式一旦宣告具名參數
-     它就是空的，值會靜默不見（LESSONS L-138，橋接為此壞過一整天）。
+     它就是空的，值會靜默不見（橋接為此壞過一整天）。
 
 .PARAMETER Days
   只回報「最後寫入在這幾天內」的 session 檔。預設 2。
@@ -71,7 +71,7 @@ function Write-Log {
   # 訊息一定要截斷（2026-09-21）：解析失敗的警告會把整行 JSON 貼進來，一行就好幾 MB。
   # 結果是「保留最後 2000 行」之後檔案還有 4 MB，之後每寫一行都在重寫 4 MB。
   if ($Message.Length -gt 400) { $Message = $Message.Substring(0, 400) + '…（已截斷）' }
-  $line = "{0}  {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), ($Message -replace '?
+  $line = "{0}  {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), ($Message -replace '?
 ', ' ')
   try {
     if ((Test-Path $LogPath) -and ((Get-Item $LogPath).Length -gt $LogMaxBytes)) {
@@ -94,7 +94,7 @@ function Write-Log {
 # 只有 ProcessStartInfo.CreateNoWindow 是在建立時就不給視窗
 # （bridge/supervisor.ps1 的 Invoke-Hidden 同一個做法）。
 # 參數千萬不要叫 $Args——那是自動變數，函式宣告具名參數之後它就是空陣列，
-# 子行程會收到零個參數而且完全不報錯（LESSONS L-138）。
+# 子行程會收到零個參數而且完全不報錯。
 function Invoke-ChildRun {
   param([string]$ScriptPath, [int]$RunDays, [int]$RunTailLines, [int]$TimeoutSec = 600)
   $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -190,7 +190,6 @@ if (-not $Token) {
 }
 $Endpoint = Get-EnvValue 'COSTSCALE_CLI_USAGE_URL'
 if (-not $Endpoint) { $Endpoint = $env:COSTSCALE_ENDPOINT }
-if (-not $Endpoint) { $Endpoint = 'https://cost.example.com/api/cli-usage' }
 $CodexHome  = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
 $SessionDir = Join-Path $CodexHome 'sessions'
 # 開場先留一行。排程跑起來卻什麼都沒發生時，這一行的有無就是分水嶺：
@@ -198,9 +197,28 @@ $SessionDir = Join-Path $CodexHome 'sessions'
 Write-Log ("START pid={0} user={1} localApp={2} codexHome={3}" -f `
   $PID, $env:USERNAME, $localApp, $env:CODEX_HOME)
 
+# 回報網址沒有預設值：沒設定就不送，避免把用量與 token 送到別人的主機。
+if (-not $Endpoint) {
+  if ($DryRun) {
+    Write-Output '提醒：還沒設定回報網址，正式執行前要先設定。'
+  } else {
+    Write-Log 'ERROR 沒有設定回報網址（COSTSCALE_CLI_USAGE_URL），沒有送出任何資料。'
+    $help = @(
+      '沒有設定回報網址，所以沒有送出任何資料。'
+      '回報網址是「你的儀表板網址後面加 /api/cli-usage」。'
+      '設定方法（做其中一種即可）：'
+      '  1. 重新執行安裝（雙擊 collector 資料夾的 1-安裝.bat），照畫面貼上你的儀表板網址。'
+      '  2. 在命令提示字元執行下面這一行，然後登出 Windows 再重新登入：'
+      '     setx COSTSCALE_CLI_USAGE_URL "https://你的儀表板網址/api/cli-usage"'
+    ) -join [Environment]::NewLine
+    Write-Error $help -ErrorAction Continue
+    exit 1
+  }
+}
+
 if (-not $Token -and -not $DryRun) {
   Write-Log 'ERROR 找不到可用的 token，停止。'
-  Write-Error '找不到 token：COSTSCALE_INGEST_TOKEN 沒設，OTEL_EXPORTER_OTLP_HEADERS 也讀不出 Bearer。先跑 scripts/install-codex-usage-task.ps1。'
+  Write-Error '找不到 token：COSTSCALE_INGEST_TOKEN 沒設，OTEL_EXPORTER_OTLP_HEADERS 也讀不出 Bearer。先雙擊同一個資料夾裡的 1-安裝.bat。'
   exit 1
 }
 if (-not (Test-Path $SessionDir)) {
@@ -382,7 +400,7 @@ if ($DryRun) {
 }
 
 # ── 送出 ─────────────────────────────────────────────────────────────
-# 用管線把 UTF-8 內容交給外部程式會被加上 BOM（LESSONS L-137），
+# 用管線把 UTF-8 內容交給外部程式會被加上 BOM，
 # 這裡走 Invoke-RestMethod 直接送位元組，不經管線。
 #
 # **一定要分批。** 伺服器端 /api/cli-usage 限制一次最多 500 筆，

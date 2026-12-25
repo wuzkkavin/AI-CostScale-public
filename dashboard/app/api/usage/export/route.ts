@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth-guard";
 import { getUsageExportRows } from "@/lib/db";
+import { isLoadFailed } from "@/lib/load-state";
 import { resolveRange } from "@/lib/range";
 
 export const dynamic = "force-dynamic";
@@ -47,6 +48,10 @@ export async function GET(request: NextRequest) {
   const toDate = new Date(to);
 
   const rows = await getUsageExportRows(fromDate, toDate);
+  // 兩個來源任一讀不到就不給檔：缺一段的 CSV 打得開、看起來也正常，沒有人會發現。
+  if (isLoadFailed(rows)) {
+    return NextResponse.json({ error: "有一部分用量暫時讀不到，沒有匯出，以免檔案少一段。請稍後再試" }, { status: 503 });
+  }
 
   const lines = [
     HEADERS.map(([, zh]) => csvCell(zh)).join(","),

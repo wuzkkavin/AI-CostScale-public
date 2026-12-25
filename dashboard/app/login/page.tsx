@@ -2,9 +2,12 @@ import Image from "next/image";
 import { redirect } from "next/navigation";
 import { AuthError } from "next-auth";
 import { signIn } from "@/auth";
+import { Command } from "@/components/ui";
 import { loginMethods } from "@/lib/auth-config";
-import { secretProblemText } from "@/lib/secret-check";
 import { isLocalMode } from "@/lib/mode";
+import { secretProblemText } from "@/lib/secret-check";
+import { applyCommands, enterDirStep, LOCAL_SETUP_COMMAND, type FixStep } from "@/lib/security-warnings";
+import { loginErrorText } from "@/lib/subs-text";
 
 export const metadata = {
   title: "登入 · AI CostScale",
@@ -13,24 +16,80 @@ export const metadata = {
 // 登入頁要依 .env 即時判斷有哪些登入方式，不能在建置時就定死。
 export const dynamic = "force-dynamic";
 
+/*
+ * 下面的步驟沒登入也看得到，所以資料夾只用佔位文字，不寫出這台主機實際的安裝位置。
+ * 說明頁要登入才看得到，不能只給連結。
+ */
+function applyStep(local: boolean): FixStep {
+  return {
+    text: `讓新設定生效，做完後重新整理這個頁面。只執行 restart 不會讀到新的 .env。${local ? "" : "依你的安裝方式選一行執行："}`,
+    commands: applyCommands("dashboard", local),
+  };
+}
+
+function secretSteps(local: boolean): FixStep[] {
+  if (local) {
+    return [
+      enterDirStep(null, true),
+      {
+        text: "執行設定工具，選「檢查並補齊缺少的欄位」。它會把太短或範本值的 AUTH_SECRET 換成新的亂數：",
+        commands: [{ label: null, command: LOCAL_SETUP_COMMAND }],
+      },
+      applyStep(true),
+    ];
+  }
+  return [
+    enterDirStep(null),
+    { text: "產生一組新的亂數，把印出來的那一行複製起來：", commands: [{ label: null, command: "openssl rand -hex 32" }] },
+    {
+      text: "打開 .env，找到 AUTH_SECRET= 那一行，把等號後面換成剛才複製的亂數（前後不要留空白），存檔。",
+      commands: [{ label: null, command: "nano .env" }],
+    },
+    {
+      text:
+        "確認至少有一種登入方式，少了的話，連你自己也進不去。用帳號密碼登入，就執行下面這一行設定帳號與密碼（已經設過就略過）；" +
+        "用 Google 登入，就確認 .env 的 AUTH_GOOGLE_ID、AUTH_GOOGLE_SECRET、AUTH_ALLOWED_EMAILS 都填好了。",
+      commands: [{ label: null, command: "bash scripts/set-admin-password.sh" }],
+    },
+    applyStep(false),
+  ];
+}
+
+function methodSteps(local: boolean): FixStep[] {
+  return [
+    enterDirStep(null, local),
+    local
+      ? {
+          text: "執行設定工具，選「更改管理員帳號或密碼」，依畫面提示設定：",
+          commands: [{ label: null, command: LOCAL_SETUP_COMMAND }],
+        }
+      : {
+          text: "執行下面這一行，依畫面提示設定管理員的帳號與密碼。想改用 Google 登入，做法看 INSTALL.md 第 4 節。",
+          commands: [{ label: null, command: "bash scripts/set-admin-password.sh" }],
+        },
+    applyStep(local),
+  ];
+}
+
+function Steps({ steps }: { steps: FixStep[] }) {
+  return (
+    <ol>
+      {steps.map((step) => (
+        <li key={step.text}>
+          {step.text}
+          {step.commands?.map((c) => <Command key={c.command} label={c.label} command={c.command} />)}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** 登入後要回去的路徑：只收站內路徑，擋掉 //evil.com 與 /\evil.com 這類寫法。 */
 function safeRedirect(from: string | undefined): string {
   if (!from || !from.startsWith("/") || from.startsWith("//") || from.startsWith("/\\") || from === "/login") {
     return "/";
   }
   return from;
-}
-
-/** 錯誤代碼轉成白話訊息。只認白名單內的代碼，網址上其他內容一律不顯示。 */
-function errorMessage(error?: string, code?: string): string | null {
-  if (!error) return null;
-  if (error === "AccessDenied") return "登入失敗：這個 Google 帳號不在允許名單內，或授權被拒絕。";
-  if (error === "CredentialsSignin") {
-    const m = /^locked_(\d{1,3})$/.exec(code ?? "");
-    if (m) return `輸錯次數太多，這個網路位置暫時不能登入。請等 ${m[1]} 分鐘後再試。`;
-    return "帳號或密碼不正確。";
-  }
-  return "登入失敗，請再試一次。";
 }
 
 export default async function LoginPage({
@@ -41,7 +100,7 @@ export default async function LoginPage({
   const params = await searchParams;
   const redirectTo = safeRedirect(params.from);
   const { password, google, secretProblem } = loginMethods();
-  const message = errorMessage(params.error, params.code);
+  const local = isLocalMode();
 
   async function passwordLogin(formData: FormData) {
     "use server";
@@ -93,13 +152,7 @@ export default async function LoginPage({
             </label>
             <label className="login-field">
               <span>密碼</span>
-              <input
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                maxLength={1024}
-                required
-              />
+              <input name="password" type="password" autoComplete="current-password" maxLength={1024} required />
             </label>
             <button className="btn-login" type="submit">
               登入
@@ -140,59 +193,32 @@ export default async function LoginPage({
           </form>
         ) : null}
 
-        {google && !password ? <div className="login-note">僅限允許名單內的 Google 帳號</div> : null}
+        {google ? <div className="login-note">只有名單上的 Google 帳號能登入</div> : null}
 
         {secretProblem !== null ? (
-          <div className="login-empty" role="alert">
+          <div className="login-secret-warn" role="alert">
             <strong>登入功能已停用：AUTH_SECRET 還沒設好</strong>
             <p>
               .env 裡的 <code>AUTH_SECRET</code> {secretProblemText(secretProblem)}。這個欄位是儀表板簽發登入憑證用的密鑰，
               沒設好的時候，系統會拒絕所有登入，避免有人用公開的預設值偽造登入。
             </p>
-            {isLocalMode() ? (
-              <>
-                <p>在放這個專案的資料夾（Windows 用 PowerShell），依序做兩件事。第 1 件，執行設定工具，選 1（檢查並補齊），它會把太短或範本值的 AUTH_SECRET 換成新的亂數：</p>
-                <code>docker compose -f docker-compose.setup.yml run --rm setup</code>
-                <p>第 2 件，讓新設定生效（只執行 restart 不會讀到新的 .env），做完後重新整理這個頁面：</p>
-                <code>docker compose up -d dashboard</code>
-              </>
-            ) : (
-              <>
-                <p>在安裝這個系統的主機上，依序做三件事。第 1 件，產生一組新的亂數，把印出來的那一行複製起來：</p>
-                <code>openssl rand -hex 32</code>
-                <p>第 2 件，用下面這一行打開 .env，找到 AUTH_SECRET= 那一行，把等號後面換成剛才複製的亂數（前後不要留空白），存檔離開：</p>
-                <code>nano /opt/costscale/.env</code>
-                <p>第 3 件，讓新設定生效（只執行 restart 不會讀到新的 .env），做完後重新整理這個頁面：</p>
-                <code>cd /opt/costscale &amp;&amp; docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile full up -d dashboard</code>
-              </>
-            )}
+            <p>請安裝這套軟體的人依序做：</p>
+            <Steps steps={secretSteps(local)} />
           </div>
         ) : null}
 
         {secretProblem === null && !password && !google ? (
-          <div className="login-empty" role="alert">
+          <div className="login-secret-warn" role="alert">
             <strong>還沒有設定任何登入方式</strong>
-            <p>目前沒有人能登入這個儀表板，這是刻意的，系統不會在沒有設定時放行任何人。</p>
-            {isLocalMode() ? (
-              <>
-                <p>在放這個專案的資料夾（Windows 用 PowerShell）執行下面這一行，選「更改管理員帳號或密碼」，依畫面提示設定：</p>
-                <code>docker compose -f docker-compose.setup.yml run --rm setup</code>
-                <p>設定完成後執行 docker compose up -d dashboard 讓設定生效，再重新整理這個頁面。</p>
-              </>
-            ) : (
-              <>
-                <p>在安裝這個系統的主機上執行下面這一行，依畫面提示設定管理員帳號與密碼：</p>
-                <code>bash /opt/costscale/scripts/set-admin-password.sh</code>
-                <p>腳本最後會印出一行 docker compose 指令（只重建儀表板），照著執行讓設定生效，再重新整理這個頁面。</p>
-                <p>想改用 Google 登入的話，做法見 INSTALL.md 第 4 節。</p>
-              </>
-            )}
+            <p>現在沒有人能登入。這是刻意的：沒有設定時，系統不會放行任何人。</p>
+            <p>請安裝這套軟體的人依序做：</p>
+            <Steps steps={methodSteps(local)} />
           </div>
         ) : null}
 
-        {message ? (
+        {params.error ? (
           <div className="login-error" role="alert">
-            {message}
+            {loginErrorText(params.error, params.code)}
           </div>
         ) : null}
       </div>

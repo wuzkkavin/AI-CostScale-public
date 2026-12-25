@@ -4,19 +4,35 @@
  * 呼叫這支模組的 API 路由都不能因此整個 route handler 丟未捕捉例外。
  */
 
+import { logConnectProblem } from "@/lib/connect-problem";
+import { maskSensitive } from "@/lib/failure-reason";
+
 export class LiteLlmError extends Error {
-  constructor(message: string) {
+  /** 閘道回的 HTTP 狀態。null＝逾時、斷線或內容看不懂，閘道有沒有處理不得而知。 */
+  readonly status: number | null;
+
+  constructor(message: string, status: number | null = null) {
     super(message);
+    this.status = status;
     this.name = "LiteLlmError";
   }
 }
 
 function baseUrl(): string {
-  return process.env.LITELLM_BASE_URL ?? "http://localhost:4000";
+  return process.env.LITELLM_BASE_URL || "http://localhost:4000";
 }
 
 function masterKey(): string {
   return process.env.LITELLM_MASTER_KEY ?? "";
+}
+
+/**
+ * 這裡丟出的訊息會傳到畫面，也會存進資料庫。原文只寫進伺服器紀錄，訊息裡的金鑰與位址先遮掉。
+ * 開頭的「連不到閘道」「閘道回應錯誤（代碼）」「閘道的回應看不懂」是 lib/apps-view.ts 辨認用的，不要改。
+ */
+function hideDetail(path: string, status: number, detail: string): string {
+  console.warn(`[litellm ${path}] HTTP ${status}`, detail.slice(0, 1000));
+  return maskSensitive(detail).slice(0, 300);
 }
 
 async function callLiteLlm<T>(path: string, body: unknown): Promise<T> {
@@ -33,7 +49,7 @@ async function callLiteLlm<T>(path: string, body: unknown): Promise<T> {
     });
   } catch (err) {
     throw new LiteLlmError(
-      `連不到 LiteLLM 閘道（${baseUrl()}）：${err instanceof Error ? err.message : String(err)}`
+      `連不到閘道：${logConnectProblem("litellm " + path, err)}`
     );
   }
 
@@ -44,13 +60,13 @@ async function callLiteLlm<T>(path: string, body: unknown): Promise<T> {
     } catch {
       /* ignore */
     }
-    throw new LiteLlmError(`LiteLLM 回應非 2xx（${res.status}）：${detail.slice(0, 300)}`);
+    throw new LiteLlmError(`閘道回應錯誤（${res.status}）：${hideDetail(path, res.status, detail)}`, res.status);
   }
 
   try {
     return (await res.json()) as T;
   } catch (err) {
-    throw new LiteLlmError(`LiteLLM 回應非合法 JSON：${err instanceof Error ? err.message : String(err)}`);
+    throw new LiteLlmError(`閘道的回應看不懂：${logConnectProblem("litellm " + path, err)}`);
   }
 }
 
@@ -65,7 +81,7 @@ async function getLiteLlm<T>(path: string): Promise<T> {
     });
   } catch (err) {
     throw new LiteLlmError(
-      `連不到 LiteLLM 閘道（${baseUrl()}）：${err instanceof Error ? err.message : String(err)}`
+      `連不到閘道：${logConnectProblem("litellm " + path, err)}`
     );
   }
   if (!res.ok) {
@@ -75,13 +91,13 @@ async function getLiteLlm<T>(path: string): Promise<T> {
     } catch {
       /* ignore */
     }
-    throw new LiteLlmError(`LiteLLM 回應非 2xx（${res.status}）：${detail.slice(0, 300)}`);
+    throw new LiteLlmError(`閘道回應錯誤（${res.status}）：${hideDetail(path, res.status, detail)}`);
   }
   try {
     return (await res.json()) as T;
   } catch (err) {
     throw new LiteLlmError(
-      `LiteLLM 回應非合法 JSON：${err instanceof Error ? err.message : String(err)}`
+      `閘道的回應看不懂：${logConnectProblem("litellm " + path, err)}`
     );
   }
 }
@@ -93,15 +109,49 @@ export type GenerateKeyResult = {
   [key: string]: unknown;
 };
 
-/** 呼叫 POST /key/generate，簽發一把虛擬金鑰。 */
+/** 一把金鑰該有的限制。models 是空陣列時，閘道會當成全部放行。 */
+export type KeyLimits = {
+  models: string[];
+  aliases: Record<string, string>;
+  /** 每月上限（美元）。null＝不設限。 */
+  maxBudgetUsd: number | null;
+};
+
+const limitFields = (limits: KeyLimits) => ({
+  models: limits.models,
+  aliases: limits.aliases,
+  ...(limits.maxBudgetUsd == null ? {} : { max_budget: limits.maxBudgetUsd, budget_duration: "1mo" }),
+});
+
+/**
+ * 呼叫 POST /key/generate，簽發一把虛擬金鑰。限制在發出的同一次請求就帶上，
+ * 沒有「已經能用、但還不受限制」的空檔。
+ *
+ * 簽發端點收得下這些欄位（litellm 1.97.0，2026-12-23 查容器內原始碼）：
+ * proxy/_types.py:1052 GenerateRequestBase 有 key_alias、models、spend、max_budget、metadata、
+ * budget_duration、aliases；proxy/management_endpoints/key_management_endpoints.py:3671
+ * generate_key_helper_fn 把它們寫進金鑰那一列。
+ *
+ * 不要直接呼叫這支：請用 lib/issue-key.ts，它會確認限制真的套上，失敗時也會收拾乾淨。
+ */
 export async function generateVirtualKey(params: {
   keyAlias: string;
-  metadata?: Record<string, unknown>;
+  metadata: Record<string, unknown>;
+  limits: KeyLimits;
+  /** 花費計數的起點。換金鑰時帶本期已經花的，上限才不會重新算起。 */
+  spendUsd?: number;
 }): Promise<GenerateKeyResult> {
   return callLiteLlm<GenerateKeyResult>("/key/generate", {
     key_alias: params.keyAlias,
-    metadata: params.metadata ?? {},
+    metadata: params.metadata,
+    ...limitFields(params.limits),
+    ...(params.spendUsd ? { spend: params.spendUsd } : {}),
   });
+}
+
+/** 把一整組限制寫到既有的金鑰上。 */
+export async function setKeyLimits(key: string, limits: KeyLimits): Promise<void> {
+  await callLiteLlm("/key/update", { key, ...limitFields(limits) });
 }
 
 /**
@@ -122,7 +172,7 @@ export async function renameVirtualKey(key: string, keyAlias: string): Promise<v
  * 因此會拿到 `groq-*` 這種打不到的東西（實測回 400 no healthy deployments），
  * 而真正能用的名字一個都不在裡面。
  *
- * 排除 `sub-*`：那是訂閱通道，要在「應用程式」頁逐一授權，
+ * 排除 `sub-*`：那是訂閱通道，要在「軟體」頁逐一授權，
  * 不能因為換個做法就整批開放。
  * 排除含 `*` 的：那本身就是萬用部署，列進白名單等於沒改。
  */
@@ -241,7 +291,7 @@ export async function setKeyMonthlyBudget(params: {
  * 改寫一把虛擬金鑰的累計花費計數。
  *
  * 為什麼需要：金鑰上的 `spend` 是**從建立那天起的累計**，不是本月。
- * 直接設一個每月上限，閘道拿的是累計數字去比——例如 app-c 累計已經 US$2.95，
+ * 直接設一個每月上限，閘道拿的是累計數字去比——例如某個軟體累計已經 US$2.95，
  * 設 US$2 的月上限會讓它當場被擋，即使這個月其實才花幾毛。
  * 所以設上限時要把計數改成「本期實際花了多少」（由 SpendLogs 加總）。
  */

@@ -16,7 +16,7 @@ export function formatTokens(value: number): string {
 /**
  * 中文讀法的 token 數（2026-08-29）。
  *
- * 起因：總覽那格只有 `2.8M`，User 說「教學生時要有震撼感」。
+ * 起因：總覽那格只有 `2.8M`，看不出量有多大。
  * `5.41B` 對中文讀者要先在腦裡換一次算，`54.1 億` 不用。
  *
  * 中文數字是**萬進位**不是千進位：億＝10^8、萬＝10^4。
@@ -71,16 +71,10 @@ export function formatTaipei(d: Date | string | null | undefined, withSeconds = 
   if (!d) return "—";
   const date = typeof d === "string" ? new Date(d) : d;
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString("zh-TW", {
-    timeZone: "Asia/Taipei",
-    hour12: false,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    ...(withSeconds ? { second: "2-digit" as const } : {}),
-  });
+  // 不用 toLocaleString：伺服器（Node）與瀏覽器的 ICU 版本不同時，日期與時間之間
+  // 的空白字元不一樣，React 會判定兩邊內容不符。台北固定 UTC+8、沒有日光節約時間。
+  const iso = new Date(date.getTime() + 8 * 3_600_000).toISOString();
+  return `${iso.slice(0, 4)}/${iso.slice(5, 7)}/${iso.slice(8, 10)} ${iso.slice(11, withSeconds ? 19 : 16)}`;
 }
 
 /** 距今多久。給「最近使用時間」用，絕對時間旁邊要有相對時間才讀得出新舊。 */

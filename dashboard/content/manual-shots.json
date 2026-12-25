@@ -1,0 +1,327 @@
+{
+  "login": {
+    "width": 392,
+    "height": 758,
+    "marks": 3
+  },
+  "layout": {
+    "width": 968,
+    "height": 348,
+    "marks": 5
+  },
+  "range": {
+    "width": 272,
+    "height": 272,
+    "marks": 4
+  },
+  "logout": {
+    "width": 968,
+    "height": 150,
+    "marks": 1
+  },
+  "add-key-open": {
+    "width": 968,
+    "height": 214,
+    "marks": 2
+  },
+  "add-key-form": {
+    "width": 768,
+    "height": 689,
+    "marks": 4
+  },
+  "add-key-new-model": {
+    "width": 768,
+    "height": 1082,
+    "marks": 5
+  },
+  "queue": {
+    "width": 906,
+    "height": 190,
+    "marks": 2
+  },
+  "new-app-open": {
+    "width": 968,
+    "height": 214,
+    "marks": 2
+  },
+  "new-app-form": {
+    "width": 576,
+    "height": 425,
+    "marks": 2
+  },
+  "new-app-key": {
+    "width": 768,
+    "height": 1041,
+    "marks": 3
+  },
+  "requests-ok": {
+    "width": 968,
+    "height": 692,
+    "marks": 3
+  },
+  "requests-detail": {
+    "width": 902,
+    "height": 343,
+    "marks": 2
+  },
+  "home-top": {
+    "width": 968,
+    "height": 440,
+    "marks": 4
+  },
+  "home-daily": {
+    "width": 968,
+    "height": 458,
+    "marks": 1
+  },
+  "home-where": {
+    "width": 968,
+    "height": 850,
+    "marks": 5
+  },
+  "home-sub-value": {
+    "width": 968,
+    "height": 542,
+    "marks": 1
+  },
+  "home-sub-left": {
+    "width": 968,
+    "height": 296,
+    "marks": 0
+  },
+  "todo": {
+    "width": 968,
+    "height": 158,
+    "marks": 2
+  },
+  "apps-list": {
+    "width": 902,
+    "height": 656,
+    "marks": 1
+  },
+  "app-detail": {
+    "width": 902,
+    "height": 805,
+    "marks": 6
+  },
+  "app-limit": {
+    "width": 576,
+    "height": 551,
+    "marks": 3
+  },
+  "app-models": {
+    "width": 768,
+    "height": 762,
+    "marks": 3
+  },
+  "apps-resync": {
+    "width": 906,
+    "height": 191,
+    "marks": 2
+  },
+  "app-meta": {
+    "width": 576,
+    "height": 800,
+    "marks": 2
+  },
+  "app-rotate": {
+    "width": 480,
+    "height": 324,
+    "marks": 1
+  },
+  "app-archive": {
+    "width": 480,
+    "height": 411,
+    "marks": 2
+  },
+  "app-subs": {
+    "width": 576,
+    "height": 755,
+    "marks": 2
+  },
+  "keys-list": {
+    "width": 902,
+    "height": 588,
+    "marks": 3
+  },
+  "key-test-start": {
+    "width": 576,
+    "height": 306,
+    "marks": 1
+  },
+  "key-test": {
+    "width": 576,
+    "height": 372,
+    "marks": 1
+  },
+  "key-remove": {
+    "width": 480,
+    "height": 512,
+    "marks": 1
+  },
+  "models-list": {
+    "width": 902,
+    "height": 615,
+    "marks": 4
+  },
+  "model-swap": {
+    "width": 768,
+    "height": 526,
+    "marks": 2
+  },
+  "model-off": {
+    "width": 480,
+    "height": 463,
+    "marks": 1
+  },
+  "model-on": {
+    "width": 906,
+    "height": 171,
+    "marks": 2
+  },
+  "model-price": {
+    "width": 576,
+    "height": 500,
+    "marks": 3
+  },
+  "free-tier": {
+    "width": 968,
+    "height": 303,
+    "marks": 2
+  },
+  "free-tier-form": {
+    "width": 576,
+    "height": 563,
+    "marks": 3
+  },
+  "subs-list": {
+    "width": 968,
+    "height": 833,
+    "marks": 3
+  },
+  "sub-form": {
+    "width": 768,
+    "height": 833,
+    "marks": 5
+  },
+  "charges": {
+    "width": 968,
+    "height": 705,
+    "marks": 2
+  },
+  "charge-actual": {
+    "width": 576,
+    "height": 335,
+    "marks": 2
+  },
+  "charge-add": {
+    "width": 576,
+    "height": 539,
+    "marks": 4
+  },
+  "fx": {
+    "width": 972,
+    "height": 364,
+    "marks": 3
+  },
+  "budgets": {
+    "width": 968,
+    "height": 700,
+    "marks": 2
+  },
+  "budget-form": {
+    "width": 768,
+    "height": 665,
+    "marks": 3
+  },
+  "spike": {
+    "width": 576,
+    "height": 475,
+    "marks": 3
+  },
+  "usage-tabs": {
+    "width": 988,
+    "height": 451,
+    "marks": 2
+  },
+  "usage-send": {
+    "width": 968,
+    "height": 484,
+    "marks": 1
+  },
+  "usage-status": {
+    "width": 974,
+    "height": 272,
+    "marks": 3
+  },
+  "usage-saving": {
+    "width": 968,
+    "height": 540,
+    "marks": 2
+  },
+  "requests-filter": {
+    "width": 902,
+    "height": 346,
+    "marks": 4
+  },
+  "requests-feature": {
+    "width": 968,
+    "height": 523,
+    "marks": 1
+  },
+  "billing-top": {
+    "width": 968,
+    "height": 182,
+    "marks": 0
+  },
+  "credit": {
+    "width": 968,
+    "height": 353,
+    "marks": 4
+  },
+  "credit-fix": {
+    "width": 576,
+    "height": 388,
+    "marks": 2
+  },
+  "board": {
+    "width": 968,
+    "height": 515,
+    "marks": 4
+  },
+  "board-add": {
+    "width": 768,
+    "height": 1003,
+    "marks": 2
+  },
+  "board-edit": {
+    "width": 768,
+    "height": 810,
+    "marks": 1
+  },
+  "board-move": {
+    "width": 647,
+    "height": 479,
+    "marks": 1
+  },
+  "bigscreen": {
+    "width": 1600,
+    "height": 900,
+    "marks": 1
+  },
+  "settings": {
+    "width": 902,
+    "height": 535,
+    "marks": 2
+  },
+  "help-search": {
+    "width": 277,
+    "height": 820,
+    "marks": 3
+  },
+  "phone": {
+    "width": 375,
+    "height": 700,
+    "marks": 5
+  }
+}

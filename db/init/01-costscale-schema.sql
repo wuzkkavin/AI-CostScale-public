@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS costscale.apps (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- upstream_keys／quota_rules／quota_counters 曾經在這裡（2026-08-22 移除，C-8）。
+-- upstream_keys／quota_rules／quota_counters 曾經在這裡（2026-08-22 移除）。
 -- 那是「一把金鑰對一條額度規則」的舊設計，對不上閘道的實際結構，
 -- 免費額度計數已改以金鑰池為單位，見 09-quota-pools.sql 開頭的三點理由。
 -- 三張表從未寫入任何資料，正式機的刪除動作在 14-drop-legacy-quota.sql。

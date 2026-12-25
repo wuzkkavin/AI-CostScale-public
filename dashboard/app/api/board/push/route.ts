@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getPool } from "@/lib/db";
+import { savePushedCard } from "@/lib/board-write";
+import { readJsonObject } from "@/lib/api-input";
 import { tokenUnset } from "@/lib/secret-check";
+import { safeTokenEqual } from "@/lib/token-compare";
 
 export const dynamic = "force-dynamic";
 
@@ -31,12 +33,26 @@ function str(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
 }
 
-/** 固定時間比對，不因前綴相同而提早返回。 */
-function safeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
+/** 推送的內容整理成卡片欄位。 */
+function toColumns(p: Record<string, unknown>) {
+  const name = str(p.name);
+  const list = (v: unknown) => (Array.isArray(v) ? v : []);
+  return {
+    name,
+    title: str(p.title) || name,
+    status: ["planned", "in-progress", "done"].includes(str(p.status)) ? str(p.status) : "in-progress",
+    category: str(p.category),
+    host: str(p.host),
+    path: str(p.path),
+    summary: str(p.summary),
+    progress: str(p.progress),
+    notes: str(p.notes),
+    apps: list(p.apps),
+    links: list(p.links),
+    cycles: list(p.cycles),
+    tags: list(p.tags),
+    updatedAt: str(p.updatedAt),
+  };
 }
 
 export async function POST(request: NextRequest) {
@@ -45,13 +61,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "伺服器未設定 BOARD_PUSH_TOKEN（空值或仍是範本值），推送通道停用" }, { status: 503 });
   }
 
-  let body: Record<string, unknown>;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "body 不是合法 JSON" }, { status: 400 });
-  }
-  if (!safeEqual(String(body.token || ""), expected)) {
+  const parsed = await readJsonObject(request, "body 不是合法 JSON");
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const body = parsed.body;
+  if (!safeTokenEqual(String(body.token || ""), expected)) {
     return NextResponse.json({ error: "推送金鑰錯誤" }, { status: 401 });
   }
 
@@ -59,47 +72,13 @@ export async function POST(request: NextRequest) {
   const name = str(p.name);
   if (!name) return NextResponse.json({ error: "project.name 為空" }, { status: 400 });
 
-  const status = ["planned", "in-progress", "done"].includes(str(p.status)) ? str(p.status) : "in-progress";
-  const id = `push:${slug(name)}`;
-  const client = getPool();
-
-  // pushed_at 保留第一次的值（App Hub 同樣做法）＝「這張卡是什麼時候出現的」。
-  // last_pushed_at 每次都更新＝「還有沒有人在推」。兩件事都要，不能只留一個：
-  // 只有 pushed_at 的時候，看不出一張卡是還活著還是早就沒人推了——
-  // 2026-08-23 查 auto-line 那兩張重複的卡就是卡在這裡（第四十七節 C-7）。
-  await client.query(
-    `INSERT INTO costscale.board_cards
-       (id, source, name, title, status, category, host, path, summary, progress, notes,
-        apps, links, cycles, tags, updated_at, pushed_at, last_pushed_at, raw)
-     VALUES ($1,'pushed',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,now(),now(),$16)
-     ON CONFLICT (id) DO UPDATE SET
-       name=EXCLUDED.name, title=EXCLUDED.title, status=EXCLUDED.status,
-       category=EXCLUDED.category, host=EXCLUDED.host, path=EXCLUDED.path,
-       summary=EXCLUDED.summary, progress=EXCLUDED.progress, notes=EXCLUDED.notes,
-       apps=EXCLUDED.apps, links=EXCLUDED.links, cycles=EXCLUDED.cycles, tags=EXCLUDED.tags,
-       updated_at=EXCLUDED.updated_at,
-       pushed_at=COALESCE(costscale.board_cards.pushed_at, EXCLUDED.pushed_at),
-       last_pushed_at=now(),
-       raw=EXCLUDED.raw`,
-    [
-      id,
-      name,
-      str(p.title) || name,
-      status,
-      str(p.category),
-      str(p.host),
-      str(p.path),
-      str(p.summary),
-      str(p.progress),
-      str(p.notes),
-      JSON.stringify(Array.isArray(p.apps) ? p.apps : []),
-      JSON.stringify(Array.isArray(p.links) ? p.links : []),
-      JSON.stringify(Array.isArray(p.cycles) ? p.cycles : []),
-      JSON.stringify(Array.isArray(p.tags) ? p.tags : []),
-      str(p.updatedAt),
-      JSON.stringify(p),
-    ]
-  );
+  let id: string;
+  try {
+    id = await savePushedCard(`push:${slug(name)}`, p, toColumns);
+  } catch (err) {
+    console.error("看板推送寫入失敗", err);
+    return NextResponse.json({ error: "寫入失敗：資料庫暫時連不上或寫入出錯，請稍後再推一次。" }, { status: 500 });
+  }
 
   return NextResponse.json({ ok: true, name, id });
 }

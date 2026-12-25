@@ -23,7 +23,7 @@ const ok = (name) => {
 };
 
 // 1. .env.example 裡每個「祕密欄位」的範本值都要被判為未設定
-const secretKeys = ["AUTH_SECRET", "ALERT_CRON_TOKEN", "OTEL_INGEST_TOKEN", "BRIDGE_TOKEN", "DB_PASSWORD", "LITELLM_MASTER_KEY"];
+const secretKeys = ["AUTH_SECRET", "ALERT_CRON_TOKEN", "OTEL_INGEST_TOKEN", "HUB_API_TOKEN", "BRIDGE_TOKEN", "DB_PASSWORD", "LITELLM_MASTER_KEY"];
 for (const k of secretKeys) {
   const v = tpl(k);
   assert.notEqual(secretProblem(v), null, k + " 的範本值 " + v + " 必須被判為未設定");

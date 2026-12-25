@@ -7,7 +7,7 @@
   1. 匯率抓取與訂閱月費入帳：直接呼叫既有的 scripts/fetch-fx.py（跟 run-fx-fetch.sh 跑的是同一支），每小時一次。
   2. 預算檢查：呼叫儀表板的 POST /api/budgets/check（跟 check-budgets.sh 打的是同一個端點），每小時一次。
 
-另外兩支（apply-upstream-key.py 套用「新增上游金鑰」佇列、watchdog-litellm.sh 閘道看門狗）要操作 Docker，
+另外兩支（apply-upstream-key.py 套用新增金鑰、換模型的佇列、watchdog-litellm.sh 閘道看門狗）要操作 Docker，
 本機模式不提供：這個容器不掛 Docker socket。
 
 時程：容器啟動後 10 秒第一次抓匯率，120 秒（等儀表板起來）第一次檢查預算，之後各自每小時一次。

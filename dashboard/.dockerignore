@@ -1,0 +1,23 @@
+# 建置映像時不要帶進去的東西。
+# 沒有這份檔案時，Dockerfile 的 COPY . . 會把本機設定檔、套件與備份一起複製進映像。
+
+# 本機設定與密鑰：容器的設定由 docker-compose 的 environment 給，不從檔案讀
+.env
+.env.*
+
+# 套件與建置產物：映像裡會自己 npm ci 與 next build
+node_modules
+.next
+tsconfig.tsbuildinfo
+
+# 備份檔。前面的 **/ 不能省：少了它只會比對最上層，子資料夾裡的備份照樣被複製進去，
+# 其中 content 資料夾的備份還會跟著進到最終映像。
+**/*.bak
+**/*.bak-*
+
+# 測試與開發用，執行時用不到
+tests
+scripts
+.git
+.gitignore
+README.md

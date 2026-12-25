@@ -63,7 +63,7 @@ function BridgeAlive {
 #
 # 起因：原本用 `& ssh ...` 直接呼叫，每 30 秒一次。實測（Win32_Process 監看）
 # 那個 ssh.exe 會配置自己的主控台，在畫面上就是「隔一陣子閃一下黑窗」，
-# 而且會搶走鍵盤焦點——User 打字打到一半被打斷。
+# 而且會搶走鍵盤焦點——使用者打字打到一半被打斷。
 # PowerShell 的 -WindowStyle Hidden 是行程起來之後才隱藏，擋不住那一瞬間；
 # 只有 ProcessStartInfo.CreateNoWindow 是在建立時就不給視窗。
 # 參數千萬不要叫 $Args。$Args 是 PowerShell 的自動變數，函式一旦宣告了具名參數，
@@ -223,7 +223,7 @@ function StartTunnel {
     # ServerAliveInterval/CountMax：對方沒回應就主動斷開，交給下一輪重連。
     #
     # 為什麼不用 Start-Process -WindowStyle Hidden：那是行程起來「之後」才隱藏，
-    # 每次重建都會閃一下黑窗（第四十四節記過同一個坑）。
+    # 每次重建都會閃一下黑窗。
     # CreateNoWindow 是建立當下就不給視窗，才真的不閃。
     # 代價是 stderr 要自己汲取——不讀的話緩衝區滿了會把 ssh 卡住。
     $errFile = Join-Path $LogDir 'tunnel.err.log'

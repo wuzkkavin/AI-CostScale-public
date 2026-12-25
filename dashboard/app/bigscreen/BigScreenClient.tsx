@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as echarts from "echarts/core";
@@ -19,20 +19,36 @@ echarts.use([LineChart, PieChart, GaugeChart, BarChart, LinesChart, ScatterChart
  * - 1920×1080 設計，依視窗寬度等比縮放（大屏範本的標準做法）。
  * - 每 60 秒 router.refresh() 重新查一次。
  * - 動態效果可以在頁首切換：跟隨系統／開／關，存在這台電腦。
- *   User 2026-09-12：「設定有可以關閉減少動態效果的功能嗎？」——原本只跟著作業系統。
- * - 模型用藍紫色階（依流量由亮到暗）。2026-09-12 User 問「沒有藍紫色是因為最初的設計說不要的嗎？
+ *   使用者回饋：「設定有可以關閉減少動態效果的功能嗎？」——原本只跟著作業系統。
+ * - 模型用藍紫色階（依流量由亮到暗）。使用者問「沒有藍紫色是因為最初的設計說不要的嗎？
  *   看久了沒有科幻的感覺」——8/19 否決紫色的是儀表板，大屏這裡改回藍紫。色階用 dataviz 驗證器跑過 ordinal 檢查。
  */
 
 const G = echarts.graphic.LinearGradient;
-// 動態效果只有開／關。原本還有「跟隨系統」，2026-09-12 User：「跟隨系統這應該不用吧」——
+// 動態效果只有開／關。原本還有「跟隨系統」，2026-09-12 使用者回饋：「跟隨系統這應該不用吧」——
 // 三個選項要使用者先搞懂「系統現在是開還是關」才知道自己選到什麼，多一層不必要的理解成本。
 // 系統設定仍然尊重：**第一次打開**時若系統要求減少動態，預設就是「關」。
 type Motion = "on" | "off";
 const MOTION_KEY = "costscale-bigscreen-motion";
 
+/** 這台電腦記住的選擇。讀不到（無痕視窗、沒選過、存的值不合法）就是 null。 */
+function readSaved<T extends string>(key: string, allowed: readonly T[]): T | null {
+  try {
+    const v = localStorage.getItem(key);
+    return allowed.find((a) => a === v) ?? null;
+  } catch { return null; }
+}
+function save(key: string, value: string) {
+  try { localStorage.setItem(key, value); } catch { /* 無痕視窗寫不進去就算了 */ }
+}
+const noSubscribe = () => () => {};
+// 沒選過的話看系統：要求減少動態就預設關
+const readMotion = (): Motion => readSaved(MOTION_KEY, ["on", "off"] as const)
+  ?? (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "off" : "on");
+const readSkin = () => readSaved(SKIN_KEY, SKIN_ORDER);
+
 /**
- * 兩套外觀，頁首「風格」按一下換下一種，選擇存在這台電腦（2026-09-12 User 要求）。
+ * 兩套外觀，頁首「風格」按一下換下一種，選擇存在這台電腦。
  *
  * nerv 取的是《新世紀福音戰士》指揮所那種視覺語言——黑底、橘色警戒條、稜角切邊、
  * 綠色終端字。**刻意不使用作品裡的標誌、名稱或任何美術資產**，只有配色與造型語彙。
@@ -93,7 +109,7 @@ const SKINS = {
     gaugeTick: "rgba(126,231,135,0.35)",
     modelWord: "橘",
     head: { g1: "#c24a00", g2: "#160a03", edge: "#ff7a18", rail: "#8a4a10", l1: "#ff7a18", l2: "#ffe9c7", l3: "#7ee787", flow: "#ffd9a8", chipA: "#ff7a18", chipB: "#ffcc00", chipC: "#7ee787" },
-    // 紅色留給「有事」的那幾塊：異常、失敗、告警（2026-09-12 User：「而且沒有紅色」）
+    // 紅色留給「有事」的那幾塊：異常、失敗、告警
     acc: { daily: "#ff7a18", mix: "#ffb056", free: "#7ee787", calls: "#ff6a00", tokens: "#7ee787", spend: "#ffcc00", topo: "#f2801a", hour: "#7ee787", rank: "#ffcc00", save: "#7ee787", events: "#ff1f0f" },
   },
   // 作戰指揮：骨架與黑橘警戒相同（樣式靠 bs-nerv），這裡只調圖表用得到的幾個顏色——
@@ -133,7 +149,7 @@ const tint = (hex: string, t: number) => {
 const fmtInt = (n: number) => Math.round(n).toLocaleString("en-US");
 
 /**
- * 七段式數字（電子碼表那種）。2026-09-12 User 指定：「電子碼表格式阿」。
+ * 七段式數字（電子碼表那種）。使用者指定：「電子碼表格式阿」。
  *
  * 沒亮的段也畫出來、只是很暗——真的液晶顯示器就是這樣，全黑反而像印刷字。
  * 七段顯示器是通用的工業零件造型，不屬於任何作品。
@@ -170,11 +186,13 @@ function SevenSeg({ ch }: { ch: string }) {
  * 六角形＋三節點是很常見的圖解造型（三個節點對應這套系統的三段：軟體 → 閘道 → 模型）。
  */
 function Emblem() {
-  // 外圈刻度：24 格，用算的不要手寫 24 條線
+  // 外圈刻度：24 格，用算的不要手寫 24 條線。
+  // 固定到小數 3 位：Math.cos 的最後一位在伺服器與瀏覽器會不同，直接輸出會讓 React 判定兩邊畫面不一致。
+  const at = (a: number, r: number) => (70 + a * r).toFixed(3);
   const ticks = Array.from({ length: 24 }, (_, i) => {
     const a = (i * Math.PI * 2) / 24 - Math.PI / 2;
     const r1 = i % 6 === 0 ? 54 : 60;
-    return { x1: 70 + Math.cos(a) * r1, y1: 70 + Math.sin(a) * r1, x2: 70 + Math.cos(a) * 66, y2: 70 + Math.sin(a) * 66 };
+    return { x1: at(Math.cos(a), r1), y1: at(Math.sin(a), r1), x2: at(Math.cos(a), 66), y2: at(Math.sin(a), 66) };
   });
   // 放射葉脈：從下方一點扇形展開到上緣，像徽章上那種線條
   const veins = [
@@ -200,7 +218,7 @@ function Emblem() {
         </g>
         <circle className="core" cx="70" cy="76" r="4.5" />
       </svg>
-      <span><b>閘道管制</b><i>GATEWAY CONTROL</i></span>
+      <span><b>閘道管制</b><i>AI 用量與花費</i></span>
     </div>
   );
 }
@@ -208,8 +226,9 @@ function Emblem() {
 /** 翻牌數字。value 變了才捲；停止用經過的時間，不用跳動次數（背景分頁會放慢計時器）。 */
 function Digits({ value, still, prefix, suffix, seg }: { value: string; still: boolean; prefix?: string; suffix?: string; seg?: boolean }) {
   const [shown, setShown] = useState(value);
+  if (still && shown !== value) setShown(value);
   useEffect(() => {
-    if (still) { setShown(value); return; }
+    if (still) return;
     const chars = value.split("");
     const locked = chars.map(() => false);
     const iv = setInterval(() => {
@@ -219,8 +238,11 @@ function Digits({ value, still, prefix, suffix, seg }: { value: string; still: b
     const done = setTimeout(() => { clearInterval(iv); setShown(value); }, 450 + chars.length * 70 + 60);
     return () => { clearInterval(iv); timers.forEach(clearTimeout); clearTimeout(done); };
   }, [value, still]);
+  // 位數、標點數與單位佔的寬度交給樣式：位數多到放不下時才縮小字，平常維持原尺寸
+  const n = value.replace(/\D/g, "").length;
+  const size = { "--n": n, "--m": value.length - n, "--u": prefix ? "46px" : suffix ? "29px" : "0px" } as React.CSSProperties;
   return (
-    <span className="bs-digits">
+    <span className="bs-digits" style={size}>
       {prefix ? <u>{prefix}</u> : null}
       {shown.split("").map((c, i) =>
         /\d/.test(c) ? (seg ? <SevenSeg key={i} ch={c} /> : <b key={i}>{c}</b>) : <s key={i}>{c}</s>
@@ -232,26 +254,46 @@ function Digits({ value, still, prefix, suffix, seg }: { value: string; still: b
 
 /**
  * 沒有貼紙圖檔時的文字徽章。公開版不含任何素材圖（貼紙圖是別人畫的作品，不能跟著 MIT 授權散布），
- * 但少了這些字，作戰指揮那一版會空得很怪（2026-09-13 User）。字本身可以用，有問題的是圖，所以用 CSS 自己排。
+ * 但少了這些字，作戰指揮那一版會空得很怪。字本身可以用，有問題的是圖，所以用 CSS 自己排。
  * 只放一般文字；標誌類的圖形（葉標、六角機體標、機體編號）不做。
  */
 const TAG_TEXT: Partial<Record<AssetSlot, { t: string; sub?: string }>> = {
   alarm: { t: "警戒" }, urgent: { t: "緊急報告" }, sortie: { t: "出擊" }, berserk: { t: "暴走" },
-  secret: { t: "機密", sub: "TOP SECRET" }, secret2: { t: "超機密" },
+  secret: { t: "機密", sub: "限內部觀看" }, secret2: { t: "超機密" },
   nervleaf: { t: "內部" }, // 左側直排字上方；右側有「超機密」，左邊空著會不對稱
   agency: { t: "特務機關" }, power: { t: "電力充足" },
-  // plan（人類補完計画）不做文字徽章：User 2026-09-13「人類補完計画 不放」。私有版有圖檔照常顯示。
+  // plan（人類補完計画）不做文字徽章：使用者 2026-09-13「人類補完計画 不放」。私有版有圖檔照常顯示。
 };
 
-function Box({ acc, title, note, src, idx, children, className = "", decal }: {
-  acc: string; title: string; note?: string; src?: string; idx: number; children: React.ReactNode; className?: string;
+/** 這一塊讀不到：取代圖表或數字。真的是 0 的時候不可以用它。 */
+function Unread({ text }: { text: string }) {
+  return (
+    <div className="bs-unread">
+      <div><b>讀不到</b><span>{text}</span><small>每 60 秒會自動再讀一次</small></div>
+    </div>
+  );
+}
+
+/** 讀得到，但真的沒有資料。用中性的灰白字、不加框，和「讀不到」的紅框分開。side＝只佔右半邊，左邊還有圖。 */
+function Empty({ text, hint, side = false }: { text: string; hint?: string; side?: boolean }) {
+  return (
+    <div className={side ? "bs-none bs-none-side" : "bs-none"}>
+      <div><b>{text}</b>{hint ? <span>{hint}</span> : null}</div>
+    </div>
+  );
+}
+
+function Box({ acc, title, note, warn, src, idx, children, className = "", decal }: {
+  acc: string; title: string; note?: string; src?: string;
+  /** 面板有數字，但有一部分讀不到：取代 note 顯示在標題列。 */
+  warn?: string | null; idx: number; children: React.ReactNode; className?: string;
   /** 標題列右端的小標（私有素材，沒放就不畫） */
   decal?: React.ReactNode;
 }) {
   const style = { "--acc": acc, "--dur": `${7 + ((idx * 37) % 6)}s`, "--delay": `${-((idx * 1.7) % 7).toFixed(1)}s` } as React.CSSProperties;
   return (
     <section className={`bs-box ${src ? "bs-has-foot" : ""} ${className}`} style={style}>
-      <div className="bs-bt"><i /><span>{title}</span>{note ? <em>{note}</em> : null}
+      <div className="bs-bt"><i /><span>{title}</span>{warn ? <em className="bs-warn-note">{warn}</em> : note ? <em>{note}</em> : null}
         {decal}</div>
       <div className="bs-bc">{children}</div>
       {src ? <div className="bs-foot"><span className="bs-ticks" /><span className="bs-hud">{src}</span></div> : null}
@@ -269,18 +311,24 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
   const router = useRouter();
   const vpRef = useRef<HTMLDivElement>(null);
   const stRef = useRef<HTMLDivElement>(null);
-  const els = {
-    daily: useRef<HTMLDivElement>(null), mix: useRef<HTMLDivElement>(null), free: useRef<HTMLDivElement>(null),
-    topo: useRef<HTMLDivElement>(null), hour: useRef<HTMLDivElement>(null), apps: useRef<HTMLDivElement>(null),
-  };
+  const dailyRef = useRef<HTMLDivElement>(null), mixRef = useRef<HTMLDivElement>(null), freeRef = useRef<HTMLDivElement>(null);
+  const topoRef = useRef<HTMLDivElement>(null), hourRef = useRef<HTMLDivElement>(null), appsRef = useRef<HTMLDivElement>(null);
   const charts = useRef<Record<string, echarts.ECharts>>({});
   const [clock, setClock] = useState("--:--:--");
   const [dateLabel, setDateLabel] = useState("");
-  const [motion, setMotion] = useState<Motion>("on");
-  const [skin, setSkin] = useState<Skin>(initialSkin ?? "cyber");
+  // 這次按過的優先；沒按過就看網址，再看這台電腦記住的，最後才是預設。
+  const [pickedMotion, setPickedMotion] = useState<Motion | null>(null);
+  const [pickedSkin, setPickedSkin] = useState<Skin | null>(null);
+  const savedMotion = useSyncExternalStore(noSubscribe, readMotion, () => "on" as const);
+  const savedSkin = useSyncExternalStore(noSubscribe, readSkin, () => null);
+  const motion = pickedMotion ?? savedMotion;
+  const skin: Skin = pickedSkin ?? initialSkin ?? savedSkin ?? "cyber";
   const [isFull, setIsFull] = useState(false);
   const still = motion === "off";
   const FX = data.fx.rate;
+  const unread = new Set(data.unread);
+  /** 匯率讀不到時，台幣是用暫用的匯率算的，每個出現台幣的地方都要講。 */
+  const fxWarn = unread.has("fx") ? `匯率讀不到，暫用 ${FX.toFixed(2)}` : null;
   const P = SKINS[skin];
   /** 貼紙類素材只在「作戰指揮」出現；logo 在兩種扁平外觀都用。 */
   const dc = (k: AssetSlot) => (skin === "cmd" ? assets?.[k] : undefined);
@@ -298,8 +346,7 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
 
   // ── 縮放（最先做：頁面高度靠它）──
   // 不能只聽 window resize：載入後設定高度 → 頁面冒出垂直捲軸 → 可視寬度少約 17px，
-  // 但 window 沒有 resize，舞台就比畫面寬、最右邊被切掉，要按一次全螢幕才會恢復
-  // （2026-09-13 User：「右側都要先全螢幕後再縮回來，才不會被擠壓到」）。
+  // 但 window 沒有 resize，舞台就比畫面寬、最右邊被切掉，要按一次全螢幕才會恢復。
   // 所以改聽容器本身的寬度（ResizeObserver，捲軸出現也會觸發）。
   // 防抖動：視窗高度剛好卡在「有捲軸／沒捲軸」兩種高度之間時，會縮小 → 捲軸消失 → 放大 → 捲軸又出現，
   // 無限來回。縮小後 300ms 內的小幅放大（≤ 24px，捲軸寬度的量級）一律忽略。
@@ -325,30 +372,19 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
     return () => { ro.disconnect(); window.removeEventListener("resize", fit); };
   }, []);
 
-  // ── 動態偏好、系統設定、全螢幕狀態 ──
+  // 網址指定了風格（?skin=nerv，伺服器端已經套用）就記住它。
+  useEffect(() => { if (initialSkin) save(SKIN_KEY, initialSkin); }, [initialSkin]);
+  // ── 全螢幕狀態 ──
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(MOTION_KEY);
-      if (saved === "on" || saved === "off") setMotion(saved);
-      // 沒選過的話看系統：要求減少動態就預設關
-      else if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setMotion("off");
-      // 網址指定了風格（?skin=nerv，伺服器端已經套用）就記住它；沒指定才用上次記的。
-      if (initialSkin) {
-        localStorage.setItem(SKIN_KEY, initialSkin);
-      } else {
-        const sk = localStorage.getItem(SKIN_KEY);
-        if (sk === "cyber" || sk === "nerv" || sk === "cmd") setSkin(sk as Skin);
-      }
-    } catch { /* 無痕視窗讀不到就用預設 */ }
     const onFs = () => setIsFull(!!document.fullscreenElement);
     document.addEventListener("fullscreenchange", onFs);
     return () => { document.removeEventListener("fullscreenchange", onFs); };
   }, []);
-  /** 按一下換下一種外觀。頁首的「切換到大屏」也是同一套輪流（components/BigScreenLink.tsx）。 */
+  /** 按一下換下一種外觀。換外觀只有這一個入口；頁首的「切換到大屏」只負責進來，會沿用上次選的外觀。 */
   const cycleSkin = () => {
     const next = SKIN_ORDER[(SKIN_ORDER.indexOf(skin) + 1) % SKIN_ORDER.length];
-    setSkin(next);
-    try { localStorage.setItem(SKIN_KEY, next); } catch { /* 無痕視窗寫不進去就算了 */ }
+    setPickedSkin(next);
+    save(SKIN_KEY, next);
   };
 
   // CSS 變數定義在外層的 .bs（在 page.tsx，是伺服器元件，拿不到這裡的狀態），
@@ -361,8 +397,8 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
   }, [skin]);
 
   const chooseMotion = (m: Motion) => {
-    setMotion(m);
-    try { localStorage.setItem(MOTION_KEY, m); } catch { /* 無痕視窗寫不進去就算了 */ }
+    setPickedMotion(m);
+    save(MOTION_KEY, m);
   };
 
   // ── 時鐘與自動更新 ──
@@ -382,15 +418,25 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
   // ── 圖表：建立一次，資料或動態設定變了就整份重畫 ──
   useEffect(() => {
     let cancelled = false;
+    const els = { daily: dailyRef, mix: mixRef, free: freeRef, topo: topoRef, hour: hourRef, apps: appsRef };
+    // ECharts 沒指定字型時，在 Windows 用微軟雅黑（簡體字型）。改用頁面本身的字型（--bs-body）；
+    // 要傳算好的字型名稱，ECharts 量字寬用 canvas，看不懂 CSS 變數。
+    const textStyle = { fontFamily: vpRef.current ? getComputedStyle(vpRef.current).fontFamily : "sans-serif" };
     const draw = () => {
     const init = (k: keyof typeof els) => {
       const el = els[k].current;
+      // 讀不到時圖表的容器會拿掉，下次讀到又是新的容器，舊的圖要先丟掉
+      if (charts.current[k] && charts.current[k].getDom() !== el) {
+        charts.current[k].dispose();
+        delete charts.current[k];
+      }
       if (!el) return null;
       if (!charts.current[k]) charts.current[k] = echarts.init(el, null, { renderer: "svg" });
       return charts.current[k];
     };
     // 軟體顏色：cyber 用伺服器算好的（依建立順序固定分配），nerv 換成自己那組，
-    // 但伺服器判定「不分配顏色」的那些（ops-manual、未歸戶）兩套都維持灰。
+    // 但伺服器判定「不分配顏色」的那些（未歸戶、第 7 個之後）兩套都維持灰。
+    const fxTip = fxWarn ? `<br/>${fxWarn}` : "";
     const appColor = new Map<string, string>();
     let apSlot = 0;
     for (const a of data.apps) {
@@ -399,14 +445,24 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
     const colOf = (a: { name: string; color: string }) => appColor.get(a.name) ?? P.gray;
     const modelColor = (name: string, kind: string, i: number) => (kind === "fail" ? P.fail : kind === "other" ? P.gray : P.ramp[Math.min(i, 3)]);
 
+    const usd = (v: number) => `US$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const pen = document.createElement("canvas").getContext("2d");
+    const textW = (font: string, s: string) => {
+      if (!pen) return s.length * 9;
+      pen.font = font;
+      return pen.measureText(s).width;
+    };
+
     // 每日花費
     const daily = data.daily;
-    const dMax = Math.max(0.1, ...daily.map((d) => d.usd));
+    const dTop = Math.ceil(Math.max(0.1, ...daily.map((d) => d.usd)) * 1.15 * 10) / 10;
     init("daily")?.setOption({
-      grid: { left: 58, right: 22, top: 30, bottom: 30 },
-      tooltip: { ...TIP, trigger: "axis", formatter: (p: { dataIndex: number }[]) => { const d = daily[p[0].dataIndex]; return `${d.day}<br/><b style="font-size:15px">US$${d.usd.toFixed(4)}</b><br/>約 NT$${fmtInt(d.usd * FX)} · ${d.calls} 次呼叫`; } },
+      textStyle,
+      // 左側留白依最長的金額算：寫死的話金額到四位數就被切掉
+      grid: { left: Math.max(58, Math.ceil(textW(`12px ${textStyle.fontFamily}`, usd(dTop))) + 14), right: 22, top: 30, bottom: 30 },
+      tooltip: { ...TIP, trigger: "axis", formatter: (p: { dataIndex: number }[]) => { const d = daily[p[0].dataIndex]; return `${d.day}<br/><b style="font-size:15px">US$${d.usd.toFixed(4)}</b><br/>約 NT$${fmtInt(d.usd * FX)} · ${d.calls} 次呼叫${fxTip}`; } },
       xAxis: { type: "category", data: daily.map((d) => d.day), boundaryGap: false, axisLine: { lineStyle: { color: C.grid } }, axisTick: { show: false }, axisLabel: { color: C.muted, interval: 5, fontSize: 12 } },
-      yAxis: { type: "value", max: Math.ceil(dMax * 1.15 * 10) / 10, splitNumber: 4, splitLine: { lineStyle: { color: C.grid, type: "dashed" } }, axisLabel: { color: C.muted, fontSize: 12, formatter: (v: number) => (v ? "$" + v.toFixed(2) : "0") } },
+      yAxis: { type: "value", max: dTop, splitNumber: 4, splitLine: { lineStyle: { color: C.grid, type: "dashed" } }, axisLabel: { color: C.muted, fontSize: 12, formatter: (v: number) => (v ? usd(v) : "0") } },
       series: [{
         type: "line", smooth: !P.flat, showSymbol: false, data: daily.map((d) => d.usd),
         // 扁平外觀不用漸層、不用外光：那兩樣是另一種外觀的語彙
@@ -426,12 +482,15 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
       return { name: m.name, value: m.calls, col, itemStyle: { color: P.flat ? col : new G(0, 0, 1, 1, [{ offset: 0, color: tint(col, 0.25) }, { offset: 1, color: col }]) } };
     });
     init("mix")?.setOption({
+      textStyle,
       tooltip: { ...TIP, trigger: "item", formatter: (p: { name: string; value: number; percent: number }) => `${p.name}<br/><b>${fmtInt(p.value)} 次</b>（${p.percent}%）` },
       legend: { orient: "vertical", right: 12, top: "middle", itemWidth: 10, itemHeight: 10, itemGap: 13, textStyle: { color: C.ink2, fontSize: 13 },
         data: mix.map((m) => ({ name: m.name, itemStyle: { color: m.col } })),
         formatter: (n: string) => `${n}  ${fmtInt(mix.find((m) => m.name === n)?.value ?? 0)}` },
-      title: { text: fmtInt(data.month.calls), subtext: "本月呼叫", left: "24%", top: "40%", textAlign: "center",
-        textStyle: { color: "#fff", fontFamily: numFont, fontSize: 24, fontWeight: 700 }, subtextStyle: { color: C.muted, fontSize: 12 } },
+      title: { text: unread.has("month") ? "讀不到" : fmtInt(data.month.calls), subtext: "本月呼叫", left: "24%", top: "40%", textAlign: "center",
+        textStyle: unread.has("month")
+          ? { color: C.crit, fontFamily: textStyle.fontFamily, fontSize: 20, fontWeight: 700 }
+          : { color: "#fff", fontFamily: numFont, fontSize: 24, fontWeight: 700 }, subtextStyle: { color: C.muted, fontSize: 12 } },
       series: [
         { type: "pie", radius: ["59%", "63%"], center: ["24%", "52%"], silent: true, label: { show: false }, data: [{ value: 1, itemStyle: { color: P.ring } }] },
         { type: "pie", radius: ["42%", "56%"], center: ["24%", "52%"], padAngle: 2, itemStyle: { borderColor: P.pieBorder, borderWidth: 2 }, label: { show: false }, data: mix },
@@ -441,6 +500,7 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
     // 免費額度
     const pools = data.pools.slice(0, 3);
     init("free")?.setOption({
+      textStyle,
       series: pools.map((p, i) => {
         const max = p.limit ?? Math.max(1, p.used);
         return {
@@ -451,7 +511,7 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
           axisTick: { show: true, distance: -22, length: 4, splitNumber: 3, lineStyle: { color: P.gaugeTick } },
           splitLine: { show: false }, axisLabel: { show: false },
           title: { offsetCenter: [0, "118%"], color: C.ink2, fontSize: 13 },
-          detail: { offsetCenter: [0, "-4%"], formatter: (v: number) => `{a|${v}}\n{b|/ ${p.limit ?? "未設"} 次}`,
+          detail: { offsetCenter: [0, "-4%"], formatter: (v: number) => `{a|${v}}\n{b|${p.keys === 0 ? "還沒填金鑰" : `/ ${p.limit ?? "未設"} 次`}}`,
             rich: { a: { fontFamily: numFont, fontSize: 26, fontWeight: 700, color: "#fff" }, b: { fontSize: 12, color: C.muted, padding: [4, 0, 0, 0] } } },
           data: [{ value: p.used, name: `${p.name}（${p.keys} 把）` }],
         };
@@ -476,8 +536,8 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
       if (a.calls) series.push({ type: "lines", coordinateSystem: "cartesian2d", zlevel: 1,
         lineStyle: { curveness: P.flat ? 0 : 0.18, opacity: P.flat ? 0.95 : 0.8, width: w(a.calls), color: P.flat ? ac : new G(0, 0, 1, 0, [{ offset: 0, color: ac }, { offset: 1, color: P.hub }]) },
         // 扁平外觀不用 ECharts 的 lines effect：它在 SVG 渲染下不是畫一顆小方塊，
-        // 而是沿線畫出一整段實色線，與 CSS 的流動虛線疊在一起，看起來像每條線都多一條黃線
-        // （2026-09-12 User：「流量拓撲長得不一樣」）。扁平外觀的流動改由 CSS 虛線負責。
+        // 而是沿線畫出一整段實色線，與 CSS 的流動虛線疊在一起，看起來像每條線都多一條黃線。
+        // 扁平外觀的流動改由 CSS 虛線負責。
         effect: P.flat
           ? { show: false }
           : { show: !still, period: 3.2, trailLength: 0.4, symbol: "circle", symbolSize: 5, color: tint(ac, 0.55) },
@@ -503,9 +563,8 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
     // 左右留白（gx）要**算出來**，不能寫死：
     //   1. 節點固定在 x=8/100，像素位置 = 0.08×容器寬 + 0.84×gx；標籤從節點往左展開。
     //   2. 作戰指揮那一版的左下角有人物素材，標籤不能越過它。
-    //   3. 軟體名稱的長度是資料決定的——示範資料最長是 ops-manual，正式機是
-    //      「xxx-fitting-room」，寫死的留白在正式機就會把名稱前幾個字切掉
-    //      （2026-09-13 兩次都栽在這裡：先按示範資料調成 236，正式機照片一拍就露出來）。
+    //   3. 軟體名稱的長度是資料決定的——照示範資料的名稱寫死留白，
+    //      遇到更長的名稱就會把前幾個字切掉。
     // 左右必須一樣大，閘道（50,50）才會落在正中央、跟 CSS 的投影台對齊。
     const tw = (s: string) => [...s].reduce((n, c) => n + (c.charCodeAt(0) > 0x2e7f ? 13.5 : 7.4), 0);
     const topoW = els.topo.current?.clientWidth ?? 880;
@@ -518,6 +577,7 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
     // 上限 292：再大就把節點推進中央的投影圈裡了
     const gx = Math.round(Math.min(292, Math.max(190, (reserve + labelW + 18 - 0.08 * topoW) / 0.84)));
     init("topo")?.setOption({
+      textStyle,
       grid: { left: gx, right: gx, top: 34, bottom: 34 },
       xAxis: { type: "value", min: 0, max: 100, show: false }, yAxis: { type: "value", min: 0, max: 100, show: false },
       tooltip: { ...TIP, trigger: "item", formatter: (p: { seriesType: string; name: string; data: { name: string; value: number } }) =>
@@ -531,6 +591,7 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
     const peakH = hours.indexOf(Math.max(...hours));
     const hMax = Math.max(5, ...hours);
     init("hour")?.setOption({
+      textStyle,
       grid: { left: 46, right: 20, top: 26, bottom: 30 },
       tooltip: { ...TIP, trigger: "axis", axisPointer: { type: "shadow", shadowStyle: { color: "rgba(46,230,166,0.08)" } }, formatter: (p: { dataIndex: number; value: number }[]) => `${hourRows[p[0].dataIndex].tip}<br/><b>${p[0].value} 次</b>` },
       xAxis: { type: "category", data: hourRows.map((r) => r.label), axisLine: { lineStyle: { color: C.grid } }, axisTick: { show: false }, axisLabel: { color: C.muted, fontSize: 12, interval: 2 } },
@@ -549,9 +610,14 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
     // 軟體費用排行（由花費多到少，最多 7 列）
     const spend = [...data.apps].sort((a, b) => b.spendUsd - a.spendUsd).slice(0, 7).reverse();
     const sMax = Math.max(0.01, ...spend.map((s) => s.spendUsd)) * 1.05;
+    // 右側留白依最長的金額算：寫死的話金額一大，台幣就會被切掉
+    const twd = (v: number) => `≈NT$${fmtInt(v * FX)}`;
+    const amountW = Math.max(0, ...spend.map((s) =>
+      textW(`600 13px ${numFont}`, usd(s.spendUsd)) + textW(`12px ${textStyle.fontFamily}`, `  ${twd(s.spendUsd)}`)));
     init("apps")?.setOption({
-      grid: { left: 136, right: 150, top: 14, bottom: 14 },
-      tooltip: { ...TIP, trigger: "item", formatter: (p: { dataIndex: number }) => { const s = spend[p.dataIndex]; return `${s.name}<br/><b>US$${s.spendUsd.toFixed(4)}</b><br/>約 NT$${fmtInt(s.spendUsd * FX)} · ${fmtInt(s.calls)} 次`; } },
+      textStyle,
+      grid: { left: 136, right: Math.max(150, Math.ceil(12 + amountW + 14)), top: 14, bottom: 14 },
+      tooltip: { ...TIP, trigger: "item", formatter: (p: { dataIndex: number }) => { const s = spend[p.dataIndex]; return `${s.name}<br/><b>US$${s.spendUsd.toFixed(4)}</b><br/>約 NT$${fmtInt(s.spendUsd * FX)} · ${fmtInt(s.calls)} 次${fxTip}`; } },
       xAxis: { type: "value", max: sMax, show: false },
       yAxis: { type: "category", data: spend.map((s) => s.name), axisLine: { show: false }, axisTick: { show: false },
         axisLabel: { fontSize: 13.5, color: C.ink, formatter: (n: string) => `{d${spend.findIndex((s) => s.name === n)}|■} ${n}`,
@@ -560,7 +626,7 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
         // 底條畫滿格；金額掛在底條尾端，所以每列金額對齊在同一欄（2026-09-11 修過錯位）
         { type: "bar", barWidth: 12, silent: true, barGap: "-100%", data: spend.map(() => sMax), itemStyle: { color: P.track },
           label: { show: true, position: "right", distance: 12,
-            formatter: (p: { dataIndex: number }) => { const v = spend[p.dataIndex].spendUsd; return `{v|US$${v.toFixed(2)}}  {t|≈NT$${fmtInt(v * FX)}}`; },
+            formatter: (p: { dataIndex: number }) => { const v = spend[p.dataIndex].spendUsd; return `{v|${usd(v)}}  {t|${twd(v)}}`; },
             rich: { v: { color: "#ffffff", fontFamily: numFont, fontSize: 13, fontWeight: 600 }, t: { color: C.warn, fontSize: 12 } } } },
         { type: "bar", barWidth: 12, data: spend.map((s) => ({ value: s.spendUsd,
           itemStyle: P.flat
@@ -582,11 +648,32 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
     return () => { window.removeEventListener("resize", onResize); Object.values(charts.current).forEach((c) => c.dispose()); charts.current = {}; };
   }, []);
 
+  const noDaily = data.daily.every((d) => d.calls === 0);
+  const noHourly = data.hourly.every((h) => h.calls === 0);
+  const noFlows = data.models.length === 0;
   const poolManual = data.pools.find((p) => !p.auto);
-  const saved = data.savings.apiTwd - data.savings.feeTwd;
+  const sv = data.savings;
+  /** 含全部月費是多付（flip 也是），金額換成警示色。 */
+  const overpaid = sv.verdict === "over" || sv.verdict === "flip";
   const apiMax = Math.max(1, ...data.savings.rows.map((r) => Math.max(r.apiTwd, r.feeTwd)));
   const updated = useMemo(() => new Date(new Date(data.generatedAt).getTime() + 8 * 3_600_000).toISOString().slice(11, 19), [data.generatedAt]);
-  const evRows = data.events.length ? data.events : [{ at: data.generatedAt, level: "good" as const, text: "最近沒有失敗的請求，也沒有預算告警" }];
+  const failuresBad = unread.has("failures"), alertsBad = unread.has("alerts");
+  // 只有讀到的來源才可以說「沒有」
+  const nothing = failuresBad ? "最近沒有預算告警" : alertsBad ? "最近沒有失敗的請求" : "最近沒有失敗的請求，也沒有預算告警";
+  const evRows = data.events.length ? data.events : [{ at: data.generatedAt, level: "good" as const, text: nothing }];
+  // 內容放得下就只列一次、不捲動；放不下才多畫一份接在後面，讓捲動接得起來。
+  const [evLoop, setEvLoop] = useState(false);
+  const evBox = useCallback((box: HTMLDivElement | null) => {
+    const list = box?.querySelector("ul");
+    if (!box || !list) return;
+    const observer = new ResizeObserver(() => {
+      const { paddingTop, paddingBottom } = getComputedStyle(box);
+      setEvLoop(list.offsetHeight > box.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom));
+    });
+    observer.observe(box);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
   const evTime = (iso: string) => new Date(new Date(iso).getTime() + 8 * 3_600_000).toISOString().slice(5, 16).replace("T", " ");
 
   return (
@@ -607,9 +694,9 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
                 <span>記錄中</span>
               </div>
               {/* 失敗數是真的資料：有失敗才亮紅幅，沒有就顯示正常 */}
-              <div className={`bs-alarm ${data.month.failed ? "on" : ""}`}>
+              <div className={`bs-alarm ${unread.has("month") ? "bs-alarm-unread" : data.month.failed ? "on" : ""}`}>
                 {data.month.failed && (dc("urgent") || !dc("alarm")) ? mark("urgent") : mark("alarm")}
-                <b>{data.month.failed
+                <b>{unread.has("month") ? "本月失敗數讀不到" : data.month.failed
                   ? `本月偵測到 ${fmtInt(data.month.failed)} 筆失敗請求`
                   : "本月無失敗請求"}</b>
                 {mark("sortie")}
@@ -636,7 +723,7 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
               <rect x="1386" y="10" width="14" height="6" transform="skewX(35)" fill={P.head.chipB} />
               <rect x="1404" y="10" width="22" height="6" transform="skewX(35)" fill={P.head.chipC} />
             </svg>
-            {/* 標誌（2026-09-13 與 User 定案）：
+            {/* 標誌：
                 - 藍紫科幻：產品標誌 /logo.png（圓角圖示配柔和的科幻發光，公開版也有這張）
                 - 黑橘警戒：原創三角形徽章「閘道管制」——直角、線條、警戒色，比圓角圖示更貼這套外觀
                 - 作戰指揮：有 public/private/logo.png 用它，沒有（公開版）走原創徽章 */}
@@ -657,7 +744,12 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
             </div>
             {/* 拆成兩段：扁平外觀的頁首左邊被徽章佔掉，一行放不下（會穿過橫幅的斜線），改成兩行；
                 藍紫科幻那版分隔號照常顯示、維持一行。 */}
-            <div className="bs-tools-l"><span>資料更新 {updated} · 每 60 秒自動更新</span><i className="bs-tl-sep"> · </i><span>本月、每日、每小時都以台北時間計</span></div>
+            <div className="bs-tools-l">
+              {/* 有資料讀不到時要在頁首一眼看到，全部項目列在畫面最下面 */}
+              {data.problems.length
+                ? <><span>資料更新 {updated} <b className="bs-problem" role="status">{data.problems.length} 塊資料讀不到</b></span><i className="bs-tl-sep"> · </i><span className="bs-problem-list">{data.problems.join("、")}</span></>
+                : <><span>資料更新 {updated} · 每 60 秒自動更新</span><i className="bs-tl-sep"> · </i><span>本月、每日、每小時都以台北時間計</span></>}
+            </div>
             <div className="bs-tools-r">
               <button type="button" className="bs-btn bs-skin" onClick={cycleSkin} title="按一下換下一種大屏風格">風格 · {SKIN_NAME[skin]}</button>
               <span className="bs-seg" role="group" aria-label="動態效果">
@@ -676,17 +768,24 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
           </header>
 
           <div className="bs-col bs-left">
-            <Box idx={0} acc={A.daily} decal={mark("internal", "bs-bt-decal")} title="每日閘道花費" note="近 30 天 · 台北日 · 美元" src="SRC · SpendLogs · 日">
+            <Box idx={0} acc={A.daily} decal={mark("internal", "bs-bt-decal")} title="每日閘道花費" note="近 30 天 · 台北日 · 美元" src="資料來源 · 閘道呼叫紀錄 · 每日">
               {dc("daily") ? <img className="bs-unitmark" src={dc("daily")} alt="" aria-hidden="true" /> : null}
-              <div className="bs-chart" ref={els.daily} />
+              {unread.has("daily") ? <Unread text="每日花費讀不到，不代表沒有花費" />
+                : noDaily ? <Empty text="近 30 天還沒有呼叫" hint="軟體經過閘道呼叫模型後，這裡會畫出每天的花費" />
+                : <div className="bs-chart" ref={dailyRef} />}
             </Box>
-            <Box idx={1} acc={A.mix} decal={mark("eva01", "bs-bt-decal")} title="模型用量" note="本月 · 依呼叫次數" src="SRC · SpendLogs · model_group">
+            <Box idx={1} acc={A.mix} decal={mark("eva01", "bs-bt-decal")} title="模型用量" note="本月 · 依呼叫次數" src="資料來源 · 閘道呼叫紀錄 · 模型名稱">
               {dc("char3") ? <img className="bs-figure bs-fig-back bs-fig-mix" src={dc("char3")} alt="" aria-hidden="true" /> : null}
-              <div className="bs-chart" ref={els.mix} />
+              {unread.has("flows") ? <Unread text="各模型的用量讀不到，不代表沒有呼叫" />
+                : noFlows ? <Empty text="這個月還沒有呼叫" hint="有呼叫後，這裡會列出各模型用了幾次" />
+                : <div className="bs-chart" ref={mixRef} />}
             </Box>
-            <Box idx={2} acc={A.free} decal={mark("power", "bs-bt-decal")} title="免費額度" note="今日 · 台北 00:00 起" src="SRC · quota_pools × 金鑰盤點">
+            <Box idx={2} acc={A.free} decal={mark("power", "bs-bt-decal")} title="免費額度" note="今日 · 台北 00:00 起" src="資料來源 · 免費額度設定 × 供應商金鑰">
               {dc("pen") ? <img className="bs-figure bs-fig-back bs-fig-free" src={dc("pen")} alt="" aria-hidden="true" /> : null}
-              <div className="bs-chart" ref={els.free} />
+              {unread.has("pools") ? <Unread text="免費額度用了多少讀不到，不代表還沒用" />
+                : data.pools.length ? <div className="bs-chart" ref={freeRef} />
+                : data.poolsOff ? <Empty text="免費額度都停用了" hint="到「金鑰與模型」可以重新啟用" />
+                : <Empty text="還沒有設定免費額度" hint="沒有用免費金鑰就不用設。做法在「說明」" />}
               {poolManual ? <span className="bs-warn-chip">讀不到閘道設定，{poolManual.name} 暫用手填的 {poolManual.keys} 把</span> : null}
             </Box>
           </div>
@@ -696,24 +795,38 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
               <section className="bs-box bs-counter" style={{ "--acc": A.calls } as React.CSSProperties}>
                 <span className="bs-lab">本月呼叫</span>
                 {dc("unit01") ? <img className="bs-ct-decal" src={dc("unit01")} alt="" aria-hidden="true" /> : null}
-                <Digits value={fmtInt(data.month.calls)} still={still} suffix="次" seg={P.flat} />
-                <span className="bs-alt">失敗 <b>{fmtInt(data.month.failed)}</b> 次（{data.month.calls ? ((data.month.failed / data.month.calls) * 100).toFixed(1) : "0"}%）</span>
+                {unread.has("month") ? (
+                  <><strong className="bs-digits-unread">讀不到</strong><span className="bs-alt">失敗次數與失敗率也讀不到</span></>
+                ) : (
+                  <>
+                    <Digits value={fmtInt(data.month.calls)} still={still} suffix="次" seg={P.flat} />
+                    <span className="bs-alt">失敗 <b>{fmtInt(data.month.failed)}</b> 次（{data.month.calls ? ((data.month.failed / data.month.calls) * 100).toFixed(1) : "0"}%）{data.month.calls ? null : " · 這個月還沒有呼叫"}</span>
+                  </>
+                )}
               </section>
               <section className="bs-box bs-counter" style={{ "--acc": A.tokens } as React.CSSProperties}>
                 <span className="bs-lab">本月 Token</span>
                 {dc("unit02") ? <img className="bs-ct-decal" src={dc("unit02")} alt="" aria-hidden="true" /> : null}
-                <Digits value={fmtInt(data.month.tokens)} still={still} seg={P.flat} />
+                {unread.has("month") ? <strong className="bs-digits-unread">讀不到</strong> : <Digits value={fmtInt(data.month.tokens)} still={still} seg={P.flat} />}
                 <span className="bs-alt">經閘道的部分</span>
               </section>
               <section className="bs-box bs-counter" style={{ "--acc": A.spend } as React.CSSProperties}>
                 <span className="bs-lab">本月閘道花費</span>
                 {dc("unit03") ? <img className="bs-ct-decal" src={dc("unit03")} alt="" aria-hidden="true" /> : null}
-                <Digits value={data.month.spendUsd.toFixed(2)} still={still} prefix="US$" seg={P.flat} />
-                <span className="bs-alt">約 <b>NT${fmtInt(data.month.spendUsd * FX)}</b> · 匯率 {FX.toFixed(2)}{data.fx.stale ? "（匯率超過兩天沒更新）" : ""}</span>
+                {unread.has("month") ? (
+                  <><strong className="bs-digits-unread">讀不到</strong><span className="bs-alt">台幣金額也讀不到</span></>
+                ) : (
+                  <>
+                    <Digits value={data.month.spendUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} still={still} prefix="US$" seg={P.flat} />
+                    {fxWarn
+                      ? <span className="bs-alt">約 <b>NT${fmtInt(data.month.spendUsd * FX)}</b> · {fxWarn}</span>
+                      : <span className="bs-alt">約 <b>NT${fmtInt(data.month.spendUsd * FX)}</b> · {data.fx.stale ? "匯率過期" : "匯率"} {FX.toFixed(2)}</span>}
+                  </>
+                )}
               </section>
             </div>
 
-            <Box idx={3} acc={A.topo} decal={mark("eva02", "bs-bt-decal")} title="流量拓撲" note="軟體 → 閘道 → 模型 · 本月呼叫次數 · 線越粗越多" src="SRC · SpendLogs × apps" className="bs-topo">
+            <Box idx={3} acc={A.topo} decal={mark("eva02", "bs-bt-decal")} title="流量拓撲" warn={unread.has("apps") && !unread.has("flows") ? "軟體清單讀不到，左邊分不出是哪個軟體" : null} note="軟體 → 閘道 → 模型 · 本月呼叫次數 · 線越粗越多" src="資料來源 · 閘道呼叫紀錄 × 軟體" className="bs-topo">
               {/* 私有素材：中央徽章、右上角小標、左下人物剪影 */}
               {dc("nerv") ? <img className="bs-hubmark" src={dc("nerv")} alt="" aria-hidden="true" /> : null}
               {mark("secret", "bs-topo-secret")}
@@ -723,26 +836,43 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
               <div className="bs-holo"><span className="d1" /><span className="d2" /><span className="d3" /></div>
               <div className="bs-beam" />
               <div className="bs-core" />
-              <div className="bs-chart" ref={els.topo} />
-              <div className="bs-hub"><b>閘道</b><small>{fmtInt(data.month.calls)}</small></div>
-              <div className="bs-legend"><span><b>左</b> 軟體（各自的顏色）</span><span><b>右</b> 模型（{P.modelWord}，越亮流量越大）</span></div>
+              {unread.has("flows") ? <Unread text="哪個軟體呼叫哪個模型讀不到，不代表沒有流量" />
+              : noFlows && !data.apps.length ? <Empty text="這個月還沒有呼叫" hint="有呼叫後，這裡會畫出哪個軟體用了哪個模型" /> : (
+                <>
+                  <div className="bs-chart" ref={topoRef} />
+                  {noFlows ? <Empty side text="這個月還沒有呼叫" /> : null}
+                  <div className="bs-hub"><b>閘道</b><small className={unread.has("month") ? "bs-hub-unread" : undefined}>{unread.has("month") ? "讀不到" : fmtInt(data.month.calls)}</small></div>
+                  <div className="bs-legend"><span><b>左</b> {unread.has("apps") ? "軟體（名稱讀不到，合成一個）" : "軟體（各自的顏色）"}</span><span><b>右</b> 模型（{P.modelWord}，越亮流量越大）</span></div>
+                </>
+              )}
             </Box>
 
-            <Box idx={4} acc={A.hour} decal={mark("eva00", "bs-bt-decal")} title="近 24 小時每小時呼叫" note={`台北時間 · 截至 ${data.hourlyThrough}`} src="SRC · SpendLogs · 台北時區">
+            <Box idx={4} acc={A.hour} decal={mark("eva00", "bs-bt-decal")} title="近 24 小時每小時呼叫" note={`台北時間 · 截至 ${data.hourlyThrough}`} src="資料來源 · 閘道呼叫紀錄 · 台北時間">
               {dc("char4") ? <img className="bs-figure bs-fig-back bs-fig-hour" src={dc("char4")} alt="" aria-hidden="true" /> : null}
-              <div className="bs-chart" ref={els.hour} />
+              {unread.has("hourly") ? <Unread text="每小時的呼叫次數讀不到，不代表沒有呼叫" />
+                : noHourly ? <Empty text="近 24 小時沒有呼叫" />
+                : <div className="bs-chart" ref={hourRef} />}
             </Box>
           </div>
 
           <div className="bs-col bs-right">
-            <Box idx={5} acc={A.rank} decal={mark("agency", "bs-bt-decal")} title="軟體費用排行" note="本月 · 美元（約台幣）" src="SRC · SpendLogs × apps">
-              <div className="bs-chart" ref={els.apps} />
+            <Box idx={5} acc={A.rank} decal={mark("agency", "bs-bt-decal")} title="軟體費用排行" warn={unread.has("flows") || unread.has("apps") ? null : fxWarn} note="本月 · 美元（約台幣）" src="資料來源 · 閘道呼叫紀錄 × 軟體">
+              {unread.has("flows") || unread.has("apps")
+                ? <Unread text={unread.has("flows") ? "各軟體的花費讀不到，不代表沒有花費" : "軟體清單讀不到，分不出各軟體花了多少"} />
+                : data.apps.length ? <div className="bs-chart" ref={appsRef} />
+                : <Empty text="這個月還沒有軟體花費" hint="到「軟體」新增軟體，這裡會依花費排名" />}
             </Box>
-            <Box idx={6} acc={A.save} decal={mark("plan", "bs-bt-decal")} title="訂閱省下多少" note="官方 API 價目換算" src="SRC · cli_session_usage">
+            <Box idx={6} acc={A.save} decal={mark("plan", "bs-bt-decal")} title="訂閱省下多少" note="官方 API 價目換算" src="資料來源 · 電腦上的工具回報">
               {dc("char5") ? <img className="bs-figure bs-fig-back bs-fig-save" src={dc("char5")} alt="" aria-hidden="true" /> : null}
+              {unread.has("savings") ? <Unread text="訂閱的用量或月費讀不到，算不出省下多少" /> : (
               <div className="bs-save">
-                <div className="bs-big"><strong>NT${fmtInt(saved)}</strong><span>本月省下</span></div>
-                {data.savings.rows.filter((r) => !r.noData).map((r) => (
+                {sv.verdict === "empty" || sv.verdict === "unknown" ? (
+                  <div className="bs-save-none">{sv.verdict === "empty" ? "還沒有訂閱可以比" : "還算不出來"}</div>
+                ) : (
+                  <div className={overpaid ? "bs-big bs-overpaid" : "bs-big"}><strong>NT${fmtInt(Math.abs(sv.saved))}</strong><span>{overpaid ? "本月多付" : "本月省下"}</span></div>
+                )}
+                {sv.verdict === "flip" ? <div className="bs-save-also">只看算得出用量的，省下 NT${fmtInt(sv.savedMeasured)}</div> : null}
+                {sv.rows.map((r) => (
                   <div className="bs-srow" key={r.provider}>
                     <span className="nm">{r.provider}</span>
                     <span className="tr api"><i style={{ width: `${Math.max(0.3, (r.apiTwd / apiMax) * 100)}%` }} /></span><span className="v">NT${fmtInt(r.apiTwd)}</span>
@@ -750,15 +880,23 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
                   </div>
                 ))}
                 <div className="bs-save-foot">
-                  綠青條＝同樣的 token 走 API 要付多少，琥珀條＝實際月費，同一把尺。
-                  {data.savings.rows.filter((r) => r.noData).map((r) => r.provider).join("、") ? `${data.savings.rows.filter((r) => r.noData).map((r) => r.provider).join("、")} 拿不到 token，不列，但月費已計入。` : ""}
+                  {sv.unknownCount > 0 ? <p>含 {sv.unknownCount} 個還算不出用量的訂閱，月費 NT${fmtInt(sv.unknownFee)}。</p> : null}
+                  {sv.noFee.length > 0 ? <p>{sv.noFee.join("、")} 有用量，但沒有登記月費，不能比。</p> : null}
+                  {sv.verdict === "empty" ? <p>到「訂閱」登記月費，電腦也要有回報用量，這裡才算得出來。</p> : null}
+                  {sv.rows.length > 0 && !(sv.unknownCount > 0 && sv.noFee.length > 0) ? <p>綠青條＝同樣的 token 走 API 要付多少，琥珀條＝實際月費，同一把尺。</p> : null}
                 </div>
               </div>
+              )}
             </Box>
-            <Box idx={7} className="bs-ev" acc={A.events} decal={mark("berserk", "bs-bt-decal")} title="最近異常" note="失敗的請求＋預算告警 · 滑過暫停" src="SRC · SpendLogs · budget_alerts">
-              <div className="bs-events">
-                <div className="bs-track">
-                  {[0, 1].map((k) => (
+            <Box idx={7} className="bs-ev" acc={A.events} decal={mark("berserk", "bs-bt-decal")} title="最近異常" note={evLoop ? "失敗的請求＋預算告警 · 滑過暫停" : "失敗的請求＋預算告警"} src="資料來源 · 閘道呼叫紀錄 · 預算提醒">
+              {failuresBad && alertsBad ? <Unread text="失敗的請求與預算告警都讀不到，不代表沒有異常" /> : (
+              <>
+              {failuresBad || alertsBad ? (
+                <p className="bs-ev-unread">{failuresBad ? "失敗的請求讀不到，下面只列預算告警" : "預算告警讀不到，下面只列失敗的請求"}</p>
+              ) : null}
+              <div className={failuresBad || alertsBad ? "bs-events bs-events-low" : "bs-events"} ref={evBox}>
+                <div className={evLoop ? "bs-track" : "bs-track bs-track-fit"}>
+                  {(evLoop ? [0, 1] : [0]).map((k) => (
                     <ul key={k} aria-hidden={k === 1}>
                       {evRows.map((e, i) => (
                         <li key={i}><time>{evTime(e.at)}</time><span className={`sv ${e.level}`} /><span>{e.text}</span></li>
@@ -767,11 +905,13 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
                   ))}
                 </div>
               </div>
+              </>
+              )}
             </Box>
           </div>
 
-          <div className="bs-note">
-            {data.problems.length ? `有 ${data.problems.length} 塊資料讀不到：${data.problems.join("、")}` : "所有數字即時取自正式機資料庫"}
+          <div className={`bs-note ${data.problems.length ? "bs-note-bad" : ""}`}>
+            <span>{data.problems.length ? data.problems.join("、") : "所有數字即時讀取自本站的資料庫"}</span>
           </div>
         </div>
       </div>

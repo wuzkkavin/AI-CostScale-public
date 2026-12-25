@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
  *
  * 【backendModel 是 2026-09-21 加的】
  *
- * User 在 app-c 的模型下拉看到 `gemini-smart`、`gemini-fast`，說
+ * 使用者在自己軟體的模型下拉看到 `gemini-smart`、`gemini-fast`，說
  * 「不會有人知道他實際是哪個模型阿」——他是對的。閘道的 `/v1/models` 是
  * OpenAI 格式，只有 `id` 一個欄位，**沒有地方放真實模型**，所以任何讀那條的
  * 介面都只看得到部署名。
@@ -127,7 +127,7 @@ export async function GET() {
         // 完整值留在 backendModel，需要分辨供應商的人拿得到。
         const shortName = backend ? backend.slice(backend.indexOf("/") + 1) : null;
         const isAlias = backend !== null && shortName !== id;
-        // 供應商要寫出來（2026-09-21，User：「在各專案我怎麼會知道哪一支是 Vertex AI 的」）。
+        // 供應商要寫出來。
         // 同一個型號在 Vertex 與 AI Studio 都有，計費帳本、額度、金鑰來源完全不同，
         // 只給型號等於沒回答「這筆錢會記到哪」。
         const label = provider

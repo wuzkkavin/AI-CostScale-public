@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { safeTokenEqual } from "@/lib/token-compare";
 import { upsertCliSessions, type CliSessionInput } from "@/lib/db";
 import { tokenUnset } from "@/lib/secret-check";
+import { readJsonObject } from "@/lib/api-input";
 
 export const dynamic = "force-dynamic";
 
@@ -61,12 +62,9 @@ export async function POST(request: NextRequest) {
   const guard = authorize(request);
   if (guard) return guard;
 
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: "請求 body 不是合法 JSON" }, { status: 400 });
-  }
+  const parsed = await readJsonObject(request);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const body = parsed.body;
 
   const source = optStr(body.source, 40);
   if (!source) return NextResponse.json({ error: "缺少 source" }, { status: 400 });
