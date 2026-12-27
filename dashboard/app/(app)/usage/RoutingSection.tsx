@@ -3,6 +3,7 @@ import { DataState, Notice } from "@/components/ui";
 import { getBridgeStatus, getRoutingInfo } from "@/lib/routing";
 import { formatTaipei } from "@/lib/format";
 import { bridgeState } from "@/lib/channels-bridge";
+import { listConfigCatalog, namesWithoutKey } from "@/lib/keys";
 import { groupByProvider } from "@/lib/usage-view";
 
 const BRIDGE_HELP = "/manual#bridge";
@@ -12,10 +13,15 @@ const BRIDGE_HELP = "/manual#bridge";
  * 兩邊都是現場問，不讀設定檔的副本——副本會漂移，真的斷線時看不出來。
  */
 export default async function RoutingSection() {
-  const [bridge, routing] = await Promise.all([getBridgeStatus(), getRoutingInfo()]);
+  const [bridge, routing, config] = await Promise.all([getBridgeStatus(), getRoutingInfo(), listConfigCatalog()]);
 
-  const pooled = routing.groups.filter((g) => g.deployments > 1);
-  const curated = routing.groups.filter((g) => g.deployments === 1 && !g.passthrough);
+  // 閘道啟動時已經拿掉沒填的那幾格（scripts/litellm-entry.py），載入幾筆就是幾把，不能再扣一次。
+  // 例外是一把都沒填的模型：閘道會原樣載入，要算成 0 把。
+  const without = namesWithoutKey(config.entries);
+  const groups = routing.groups.map((g) => ({ ...g, keys: !g.viaBridge && without.has(g.name) ? 0 : g.deployments }));
+  const pooled = groups.filter((g) => g.keys > 1).sort((a, b) => b.keys - a.keys || a.name.localeCompare(b.name));
+  const curated = groups.filter((g) => g.keys === 1 && !g.passthrough);
+  const noKey = groups.filter((g) => g.keys < 1);
   const passthrough = routing.groups.filter((g) => g.passthrough);
   const state = bridgeState({
     reachable: bridge.reachable,
@@ -142,7 +148,7 @@ export default async function RoutingSection() {
                 <p>每次隨機挑一把，沒有先後順序，所以額度會平均用掉。</p>
               </div>
               {pooled.length === 0 ? (
-                <DataState kind="empty" title="目前每個模型都只有一把金鑰" link={{ href: "/keys", label: "到「金鑰與模型」新增金鑰" }}>
+                <DataState kind="empty" title="目前沒有模型用到兩把以上的金鑰" link={{ href: "/keys", label: "到「金鑰與模型」新增金鑰" }}>
                   同一個模型名稱加上第二把金鑰之後，兩把會輪流使用，比較不容易因為用量太快被擋。
                 </DataState>
               ) : (
@@ -160,7 +166,7 @@ export default async function RoutingSection() {
                         <tr key={g.name}>
                           <td><strong>{g.name}</strong></td>
                           <td data-label="供應商">{g.providers.join("、")}</td>
-                          <td className="usage-num" data-label="金鑰">{g.deployments} 把</td>
+                          <td className="usage-num" data-label="金鑰">{g.keys} 把</td>
                         </tr>
                       ))}
                     </tbody>
@@ -199,6 +205,12 @@ export default async function RoutingSection() {
                   ))}
                 </dl>
               )}
+              {noKey.length > 0 ? (
+                <p className="usage-note">
+                  還有 {noKey.length} 個模型還沒填金鑰，現在不能用：{noKey.map((g) => g.name).join("、")}。要用再到
+                  <Link href="/keys">「金鑰與模型」</Link>新增金鑰。
+                </p>
+              ) : null}
               {passthrough.length > 0 ? (
                 <p className="usage-note">
                   另外有 {passthrough.length} 個模型是整家供應商一次開放的，沒有逐一設定，這裡不列。

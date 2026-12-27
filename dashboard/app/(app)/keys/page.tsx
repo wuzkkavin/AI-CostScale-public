@@ -14,7 +14,7 @@ import { getModelCatalog } from "@/lib/model-catalog";
 import { formatTokens, formatTaipei, sinceNow } from "@/lib/format";
 import { isLocalMode, LOCAL_KEY_NOTICE, LOCAL_KEY_STEPS, LOCAL_REMOVE_KEY_STEPS } from "@/lib/mode";
 import { isPlaceholderTail } from "@/lib/placeholder-pool";
-import { candidatesFor, keyExpiry, keyState, lastKeyModels, modelFacts, usageState, type KeyExpiry } from "@/lib/keys-view";
+import { candidatesFor, keyExpiry, keyState, lastKeyModels, modelFacts, onlySlotReason, usageState, type KeyExpiry } from "@/lib/keys-view";
 import {
   readUpstreamModels,
   catalogFor,
@@ -159,13 +159,15 @@ function KeyTable({
           {rows.map((k) => {
             const models = [...new Set(k.deployments.map((d) => d.modelName))];
             const lastOf = lastKeyModels(rows, k);
-            // 看不到用量時數字全是 0，不能當真。
+            // 看不到用量時數字全是 0，不能當真。還沒填的那一格沒有用量可看，不是看不出來。
             const usage = usageState(k, { gatewayDown, usageUnknown });
             const noUsage =
               usage === "failed" ? (
                 <span className="keys-bad">讀不到</span>
               ) : usage === "unmatched" ? (
                 <span className="keys-muted">看不出來</span>
+              ) : usage === "unfilled" ? (
+                <span className="keys-muted">—</span>
               ) : null;
             const blocked = isLocalMode()
               ? { reason: LOCAL_KEY_NOTICE, link: { href: "#local-keys", label: "看怎麼移除" } }
@@ -181,9 +183,14 @@ function KeyTable({
                         reason: `${lastOf.join("、")} 只靠這一個憑證，移除之後，用到它們的軟體會立刻失敗。要更換通行碼，照說明在主機上改。`,
                         link: { href: "/manual#env-gateway", label: "看怎麼更換" },
                       }
-                    : {
-                        reason: `${lastOf.join("、")} 只剩這一把金鑰。移除之後，模型會從閘道消失，用到它的軟體會立刻失敗。請先按「新增供應商金鑰」補一把到同一個模型名稱，再回來移除。`,
-                      };
+                    : usage === "unfilled"
+                      ? {
+                          reason: onlySlotReason(lastOf),
+                          link: lastOf.some((n) => n.includes("*")) ? { href: "/manual#remove-key", label: "看怎麼拿掉萬用規則" } : undefined,
+                        }
+                      : {
+                          reason: `${lastOf.join("、")} 只剩這一把金鑰。移除之後，模型會從閘道消失，用到它的軟體會立刻失敗。請先按「新增供應商金鑰」補一把到同一個模型名稱，再回來移除。`,
+                        };
             const state = keyState(k, catalogFor(upstream, k.envName), { gatewayDown, usageUnknown });
             // 手機上預設收進「詳細」；有停用日、有模型下架、讀不到用量時留在外面。
             const expiry = keyExpiry(k, upstream);
@@ -244,7 +251,7 @@ function KeyTable({
                   )}
                 </td>
                 <td className="keys-act keys-fold">
-                  {k.kind === "provider" && !isPlaceholderTail(k.tail) ? (
+                  {k.kind === "provider" && usage !== "unfilled" ? (
                     <TestKeyClient
                       envName={k.envName}
                       modelNames={[...new Set(k.deployments.filter(canTest).map((d) => d.modelName))]}
@@ -252,10 +259,10 @@ function KeyTable({
                   ) : null}
                   <RemoveUpstreamKeyClient
                     envName={k.envName}
-                    tail={isPlaceholderTail(k.tail) ? null : k.tail}
+                    tail={usage === "unfilled" ? null : k.tail}
                     modelNames={models}
                     blocked={blocked}
-                    usageUnknown={usage !== "known"}
+                    usage={usage}
                   />
                 </td>
               </FoldRow>
@@ -395,22 +402,25 @@ export default async function KeysPage() {
   };
 
   // 每個模型名稱帶著「目前掛在它底下的代號」送給前端，前端才推得出下一把該叫什麼。
+  // 代號連沒填的格子也要帶（不能重複取名），把數另外算，只算有填的。
   const addOptions = new Map<
     string,
-    { modelName: string; backendModel: string; provider: string; pricing: string; envNames: string[] }
+    { modelName: string; backendModel: string; provider: string; pricing: string; envNames: string[]; keyCount: number }
   >();
   for (const k of providerKeys) {
     for (const d of k.deployments) {
-      const cur = addOptions.get(d.modelName);
-      if (!cur) {
-        addOptions.set(d.modelName, {
-          modelName: d.modelName,
-          backendModel: d.backendModel,
-          provider: k.provider,
-          pricing: k.pricing,
-          envNames: [k.envName],
-        });
-      } else if (!cur.envNames.includes(k.envName)) cur.envNames.push(k.envName);
+      const cur = addOptions.get(d.modelName) ?? {
+        modelName: d.modelName,
+        backendModel: d.backendModel,
+        provider: k.provider,
+        pricing: k.pricing,
+        envNames: [],
+        keyCount: 0,
+      };
+      addOptions.set(d.modelName, cur);
+      if (cur.envNames.includes(k.envName)) continue;
+      cur.envNames.push(k.envName);
+      if (!isPlaceholderTail(k.tail)) cur.keyCount += 1;
     }
   }
 

@@ -190,8 +190,13 @@ export function quotaNotes(u: SubQuota, resetDay: string | null): string[] {
     else if (u.projectedAtReset >= 100) out.push(`${speed}，照這樣重置前會用完`);
     else out.push(`${speed}，照這樣重置前約到 ${Math.round(u.projectedAtReset)}%`);
   }
-  if (u.stale) out.push(`這是 ${ageText(u.ageMinutes)}前的資料，請確認訂閱橋接有在執行`);
+  if (u.stale) out.push(staleQuotaText(u.ageMinutes));
   return out;
+}
+
+/** 訂閱額度太久沒更新的提醒。總覽與訂閱頁同一句。 */
+export function staleQuotaText(ageMinutes: number): string {
+  return `這是 ${ageText(ageMinutes)}前的資料，請確認訂閱橋接有在執行`;
 }
 
 function ageText(minutes: number): string {

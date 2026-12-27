@@ -24,11 +24,12 @@ import { isLoadFailed, markLoadFailed } from "@/lib/load-state";
  * 金鑰值本身永遠不會出現在這裡——只讀環境變數的「名字」。
  */
 
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { parse as parseYaml } from "yaml";
 import { parseDisabledModels, type DisabledModel } from "@/lib/keys-disabled";
 import { getPool } from "@/lib/db";
-import { isPlaceholderTail, skippedPlaceholderIndexes } from "@/lib/placeholder-pool";
+import { isLocalMode } from "@/lib/mode";
+import { fillBlankTails, isPlaceholderTail, skippedPlaceholderIndexes } from "@/lib/placeholder-pool";
 
 const CONFIG_CANDIDATES = [
   process.env.LITELLM_CONFIG_PATH,
@@ -43,11 +44,14 @@ const TAILS_PATH = process.env.UPSTREAM_KEY_SPOOL
   ? `${process.env.UPSTREAM_KEY_SPOOL}/_tails.json`
   : "/app/spool/upstream-keys/_tails.json";
 
-async function readTails(): Promise<Record<string, string>> {
+async function readTails({ entries, changedAt }: Pick<ConfigFile, "entries" | "changedAt">): Promise<Record<string, string>> {
   try {
     const raw = await readFile(TAILS_PATH, "utf8");
-    const d = JSON.parse(raw) as { tails?: Record<string, string> };
-    return d.tails ?? markLoadFailed({});
+    const { tails, at } = JSON.parse(raw) as { tails?: Record<string, string>; at?: string };
+    if (!tails || Object.keys(tails).length === 0) return markLoadFailed({});
+    // 裝在自己電腦上時，對照表由設定工具寫，留空的欄位本來就在表裡，缺的不能推成沒填。
+    if (!isLocalMode()) fillBlankTails(tails, entries.flatMap(providerSlotOf), { writtenAt: at, configChangedAt: changedAt, now: Date.now() });
+    return tails;
   } catch (err) {
     console.warn("[keys] 讀不到金鑰結尾對照表:", err instanceof Error ? err.message : err);
     return markLoadFailed({});
@@ -115,7 +119,7 @@ export type UpstreamKeyRow = {
   kind: CredentialKind;
   deployments: KeyDeployment[];
   /**
-   * 金鑰值的**尾 4 碼**。null＝拿不到。
+   * 金鑰值的**尾 4 碼**。null＝拿不到，空字串＝整格留空。
    *
    * 為什麼要有：儀表板刻意沒有掛 `.env`，所以只知道變數名。
    * 但要去供應商後台停用一把，人認的是尾碼不是變數名。
@@ -191,12 +195,28 @@ export function providerOfModel(backendModel: string, apiBase?: string): string 
   return m.split("/")[0] || "其他";
 }
 
+/** 這一筆的供應商金鑰欄位。訂閱橋接的通行碼與 Vertex 的憑證不是供應商金鑰，不判斷有沒有留空。 */
+function providerSlotOf(e: ConfigEntry): string[] {
+  const provider = providerOfModel(e.backendModel, e.apiBase ?? undefined);
+  return e.envName && provider !== "訂閱橋接" && provider !== "Vertex AI" ? [e.envName] : [];
+}
+
+type ConfigFile = {
+  entries: ConfigEntry[];
+  disabled: DisabledModel[];
+  /** 設定檔最後一次修改的時間（毫秒）。讀不到是 Infinity。 */
+  changedAt: number;
+  error: string | null;
+};
+
 /** error 會顯示在畫面上，只寫白話；檔案路徑與原始錯誤寫進伺服器紀錄。 */
-async function readConfig(): Promise<{ entries: ConfigEntry[]; disabled: DisabledModel[]; error: string | null }> {
+async function readConfig(): Promise<ConfigFile> {
   const tried: string[] = [];
   for (const path of CONFIG_CANDIDATES) {
     let text: string;
+    let changedAt: number;
     try {
+      changedAt = (await stat(path)).mtimeMs;
       text = await readFile(path, "utf8");
     } catch (err) {
       tried.push(`${path}（${(err as NodeJS.ErrnoException)?.code ?? String(err)}）`);
@@ -234,14 +254,14 @@ async function readConfig(): Promise<{ entries: ConfigEntry[]; disabled: Disable
           mode: typeof info.mode === "string" ? info.mode : null,
         });
       }
-      return { entries, disabled: parseDisabledModels(text), error: null };
+      return { entries, disabled: parseDisabledModels(text), changedAt, error: null };
     } catch (err) {
       console.warn(`[keys] ${path} 解析失敗:`, err instanceof Error ? err.message : err);
-      return { entries: [], disabled: [], error: "閘道的設定檔內容有錯，讀不出來。" };
+      return { entries: [], disabled: [], changedAt: Infinity, error: "閘道的設定檔內容有錯，讀不出來。" };
     }
   }
   console.warn(`[keys] 讀不到 litellm-config.yaml，試過 ${tried.join("、")}`);
-  return { entries: [], disabled: [], error: "儀表板打不開閘道的設定檔。" };
+  return { entries: [], disabled: [], changedAt: Infinity, error: "儀表板打不開閘道的設定檔。" };
 }
 
 /** 設定檔裡某個模型名稱目前打的後端模型（含萬用部署），以及它是不是停用中。新增金鑰時用。 */
@@ -269,12 +289,28 @@ export async function listDisabledModelNames(): Promise<string[] | null> {
  * 每頁都會跑的橫幅裡。萬用部署（gemini-*）不算具體型號，直接濾掉。
  */
 export async function listConfigDeployments(): Promise<
-  { modelName: string; backendModel: string; envName: string | null; pricing: PricingType }[]
+  { modelName: string; backendModel: string; envName: string | null; pricing: PricingType; noKey: boolean }[]
 > {
-  const { entries } = await readConfig();
+  const { entries } = await listConfigCatalog();
+  const noKey = namesWithoutKey(entries);
   return entries
-    .filter((e) => !e.isWildcard && e.backendModel)
-    .map((e) => ({ modelName: e.modelName, backendModel: e.backendModel, envName: e.envName, pricing: e.pricing }));
+    .filter((e) => !e.isWildcard)
+    .map((e) => ({
+      modelName: e.modelName,
+      backendModel: e.backendModel,
+      envName: e.envName,
+      pricing: e.pricing,
+      noKey: noKey.has(e.modelName),
+    }));
+}
+
+/**
+ * 底下每一格金鑰都還沒填的模型名稱：選了也叫不到。金鑰頁、選模型的地方、通道狀態、
+ * 模型停用提醒、換模型試算都用這一條。看不出有沒有填的不算在內，不可以說成沒填。
+ */
+export function namesWithoutKey(entries: Pick<ConfigCatalogEntry, "modelName" | "unfilled">[]): Set<string> {
+  const usable = new Set(entries.filter((e) => !e.unfilled).map((e) => e.modelName));
+  return new Set(entries.map((e) => e.modelName).filter((name) => !usable.has(name)));
 }
 
 export type ConfigCatalogEntry = {
@@ -294,7 +330,9 @@ export type ConfigCatalogEntry = {
  * 同 listConfigDeployments：不問閘道、不查資料庫。
  */
 export async function listConfigCatalog(): Promise<{ entries: ConfigCatalogEntry[]; error: string | null }> {
-  const [{ entries, error }, tails] = await Promise.all([readConfig(), readTails()]);
+  const config = await readConfig();
+  const { entries, error } = config;
+  const tails = await readTails(config);
   return {
     entries: entries
       .filter((e) => e.backendModel)
@@ -481,11 +519,10 @@ function globMatches(pattern: string, value: string): boolean {
 
 export async function getKeyInventory(): Promise<KeyInventory> {
   const checkedAt = new Date();
-  const [{ entries, disabled, error: configError }, { live, error: gatewayError }, usage, tails] = await Promise.all([
-    readConfig(),
+  const [[{ entries, disabled, error: configError }, tails], { live, error: gatewayError }, usage] = await Promise.all([
+    readConfig().then(async (config) => [config, await readTails(config)] as const),
     readGateway(),
     getUsageByDeployment(),
-    readTails(),
   ]);
   // 閘道啟動時（scripts/litellm-entry.py）已把「金鑰是佔位值、同組還有真金鑰」的部署拿掉，
   // 這裡用同一條規則預先算出來，對照第 N 筆時跳過它們，不然後面的部署會對錯位。

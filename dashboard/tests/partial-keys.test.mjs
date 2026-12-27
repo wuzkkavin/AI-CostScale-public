@@ -154,6 +154,15 @@ test("移除金鑰：沒填的欄位接不了手，唯一有填的那一把就�
   assert.deepEqual(await last("FREE_2"), []);
 });
 
+test("模型清單的把數只算真的有填的；一把都沒填時寫還沒填金鑰", async () => {
+  const { getModelCatalog } = await import("../lib/model-catalog.ts");
+  const row = async () => (await getModelCatalog()).rows.find((r) => r.name === "pool");
+  fill(["FREE_2", "FREE_5"]);
+  assert.deepEqual([(await row()).keyCount, (await row()).account, (await row()).noKey], [2, "2 把金鑰", false]);
+  fill([]);
+  assert.deepEqual([(await row()).keyCount, (await row()).account, (await row()).noKey], [0, "還沒填金鑰", true]);
+});
+
 test("Vertex 專案：讀環境變數的值；沒填時寫還沒設定，不出現變數的寫法", async () => {
   writeConfig('  - { model_name: vx, litellm_params: { model: vertex_ai/g, vertex_project: os.environ/VERTEX_PROJECT } }\n');
   const { getModelCatalog } = await import("../lib/model-catalog.ts");

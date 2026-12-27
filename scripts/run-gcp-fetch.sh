@@ -3,10 +3,21 @@
 set -e
 cd "$(dirname "$0")/.."
 
+# 讀 .env 的一個設定。直接問 docker compose 讀到什麼，export、引號、行尾註解都不會讀錯；
+# 太舊的版本沒有 --environment，才自己找那一行。先 unset，免得拿到這台主機同名的環境變數。
+env_get() {
+    local all
+    if all=$(unset "$1"; docker compose config --environment 2>/dev/null </dev/null); then
+        printf '%s\n' "$all" | sed -n "s/^$1=//p" | tail -n 1
+    else
+        grep "^$1=" .env | tail -n 1 | cut -d= -f2- | tr -d '\r"' || true
+    fi
+}
+
 # 讀一個設定：先看 .env，沒有就問執行中的儀表板容器（docker-compose.vps.yml 給的值只有它知道）。
 setting() {
     local v cid
-    v=$(grep -m1 "^$1=" .env | cut -d= -f2- | tr -d '\r"' || true)
+    v=$(env_get "$1")
     if [ -z "$v" ]; then
         cid=$(docker ps -q --filter "label=com.docker.compose.project.working_dir=$(pwd)" \
             --filter "label=com.docker.compose.service=dashboard" 2>/dev/null </dev/null | head -n 1 || true)
@@ -23,8 +34,8 @@ fi
 # 服務帳戶憑證檔。放在別的地方時，在 .env 加一行 GCP_SA_FILE=完整路徑
 SA_FILE=$(setting GCP_SA_FILE)
 SA_FILE=${SA_FILE:-/root/vertex-sa.json}
-DB_PASSWORD=$(grep "^DB_PASSWORD=" .env | cut -d= -f2)
-LLM_KEY=$(grep "^LITELLM_MASTER_KEY=" .env | cut -d= -f2-)
+DB_PASSWORD=$(env_get DB_PASSWORD)
+LLM_KEY=$(env_get LITELLM_MASTER_KEY)
 docker run --rm \
   --network costscale_default \
   -v "$(pwd)/scripts:/scripts:ro" \

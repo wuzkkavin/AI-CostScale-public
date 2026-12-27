@@ -175,6 +175,48 @@ test("主機沒有 pyyaml、找不到 .env：不改設定檔，而且一定有�
   assert.equal(read(), off);
 });
 
+test("讀寫 .env 的規則跟 docker compose 一致（scripts/test-apply-upstream-key.py）", { skip }, () => {
+  const r = run(python, ["-I", "-B", fileURLToPath(new URL("../../scripts/test-apply-upstream-key.py", import.meta.url))]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /全部通過/);
+});
+
+test("檢查金鑰能用哪些模型：填好的金鑰不管怎麼寫都不會被說成失效（scripts/test-fetch-upstream-models.py）", { skip }, () => {
+  const r = run(python, ["-I", "-B", fileURLToPath(new URL("../../scripts/test-fetch-upstream-models.py", import.meta.url))]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /全部通過/);
+});
+
+test(".env 用 export、冒號、BOM、夾著不是 UTF-8 的字：畫面認得、不重複寫、移得掉", { skip }, () => {
+  const env = path.join(root, ".env");
+  const big5 = Buffer.from([0xa4, 0xa4, 0xe5]);
+  const before = Buffer.concat([Buffer.from("\ufeffexport KEY_ONE=aaaa1111\r\n# "), big5, Buffer.from("\r\nKEY_TWO = 'bbbb2222' # 備用\r\nKEY_THREE: cccc3333\r\n")]);
+  const put = () => {
+    reset();
+    fs.writeFileSync(env, before);
+  };
+  put();
+  const add = { provider: "groq", modelName: "fast", envVar: "KEY_ONE", key: "dddd4444", backendModel: "groq/a" };
+  assert.match(apply(add).message, /已經存在/);
+  assert.deepEqual(fs.readFileSync(env), before, "已經有的不能再寫一筆");
+  const tails = JSON.parse(fs.readFileSync(path.join(spool, "_tails.json"), "utf8")).tails;
+  assert.deepEqual(tails, { KEY_ONE: "1111", KEY_TWO: "2222", KEY_THREE: "3333" });
+
+  assert.equal(apply({ ...add, envVar: "KEY_NEW" }).state, "applied");
+  const added = fs.readFileSync(env);
+  assert.deepEqual(added.subarray(0, before.length), before, "原有內容一個位元組都不能變");
+  assert.match(added.subarray(before.length).toString(), /^\r\n# groq 由儀表板新增.*\r\nKEY_NEW=dddd4444\r\n$/);
+
+  put();
+  assert.match(apply({ op: "remove", envVar: "KEY_ONE" }, { COSTSCALE_FORCE_FAIL: "1" }).message, /已回滾/);
+  assert.deepEqual(fs.readFileSync(env), before, "失敗要整份還原");
+  assert.match(apply({ op: "remove", envVar: "KEY_ONE" }).message, /已改成註解/);
+  const removed = fs.readFileSync(env, "latin1");
+  assert.match(removed, /# \[[^\n]*\] export KEY_ONE=aaaa1111\r\n/);
+  assert.equal(removed.split("\r\n").length, before.toString("latin1").split("\r\n").length);
+  assert.ok(fs.readFileSync(env).includes(big5));
+});
+
 test("前綴跟腳本裡的一字不差", () => {
   assert.ok(fs.readFileSync(script, "utf8").includes(`DISABLED_PREFIX = "${DISABLED_PREFIX}"`));
 });

@@ -135,6 +135,84 @@ def key_problem(value):
 
 # ───────────────────────── .env 讀寫 ─────────────────────────
 
+# ── 讀 .env ──
+# 閘道拿到的值是 docker compose 讀出來的，所以這裡要跟它讀得一樣（規則用 docker compose config 逐項對照過，
+# 見 test-apply-upstream-key.py）。少認一種寫法，填好的金鑰就會變成「還沒填」，或被送錯內容而變成「已失效」。
+# 這一段在 apply-upstream-key.py、fetch-upstream-models.py、issue-key.py、local-setup.py 裡一字不差。沒有抽成共用檔，
+# 是因為主機上常常只更新其中一支，少了共用檔整支就跑不起來。要改就一起改，測試會比對。
+ENV_SPACE = r"[\t\v\f\r \x85\xa0]"
+ENV_KEY_RE = re.compile(r"(?:export%s+)?([\w.\-\[\]]+)%s*[=:]%s*" % (ENV_SPACE, ENV_SPACE, ENV_SPACE))
+ENV_QUOTED_RE = re.compile(r"\"((?:\\.|[^\"\\])*)\"|'((?:\\.|[^'\\])*)'", re.S)
+ENV_REF_RE = re.compile(r"\$(?:\$|([a-z_][a-z0-9_]*)|\{([a-z_][a-z0-9_]*)(?:(:?[-+?])|\}))", re.A | re.I)
+ENV_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "$": "$$"}
+
+
+def env_expand(text, known):
+    """展開 $名稱 與 ${名稱}。$$ 是一個 $；$ 後面不是名稱（例如 $1）就原樣留著。環境變數優先於前面讀到的值。"""
+    out = []
+    pos = 0
+    while True:
+        m = ENV_REF_RE.search(text, pos)
+        if not m:
+            return "".join(out) + text[pos:]
+        out.append(text[pos:m.start()])
+        pos = m.end()
+        name, op = m.group(1) or m.group(2), m.group(3)
+        if not name:
+            out.append("$")
+            continue
+        value = os.environ.get(name, known.get(name))
+        if op:
+            # 找到配對的右大括號，中間可以再包一層 ${...}
+            depth, end = 1, pos
+            while depth and end < len(text):
+                depth += {"{": 1, "}": -1}.get(text[end], 0)
+                end += 1
+            if depth:
+                return text   # 少了右大括號：compose 會直接報錯，這裡原樣留著
+            is_set = value is not None and (value != "" or op[0] != ":")
+            if op[-1] == "+" or (op[-1] == "-" and not is_set):
+                value = env_expand(text[pos:end - 1], known) if is_set or op[-1] == "-" else ""
+            pos = end
+        out.append(value or "")
+
+
+def env_entries(text):
+    """逐筆讀出 (名稱, 值, 起, 迄)。起迄是這一筆在 text 裡的位置，從名稱（或 export）到這一行或右引號為止。
+
+    同一個名稱出現兩次時兩筆都回，compose 用的是後面那一筆。讀不懂的行跳過。
+    """
+    out = []
+    known = {}
+    pos = 1 if text.startswith("\ufeff") else 0
+    while pos < len(text):
+        if text[pos].isspace():
+            pos += 1
+            continue
+        eol = text.find("\n", pos)
+        eol = len(text) if eol < 0 else eol
+        m = None if text[pos] == "#" else ENV_KEY_RE.match(text, pos)
+        if not m:
+            pos = eol
+            continue
+        q = ENV_QUOTED_RE.match(text, m.end())
+        if not q:
+            # 行尾註解的 # 前面要有半形空格才算，Tab 不算
+            value = env_expand(text[m.end():eol].split(" #", 1)[0].rstrip(), known)
+            end = m.start() + len(text[m.start():eol].rstrip("\r"))
+        elif q.group(2) is not None:
+            value = q.group(2).replace("\\'", "'")
+            end = q.end()
+        else:
+            value = env_expand(re.sub(r"\\([nrt$\"\\])", lambda e: ENV_ESCAPES.get(e.group(1), e.group(1)), q.group(1)), known)
+            end = q.end()
+        known[m.group(1)] = value
+        out.append((m.group(1), value, m.start(), end))
+        pos = end
+    return out
+# ── 讀 .env 結束 ──
+
+
 class EnvFile:
     """以「行」為單位的 .env 模型：只改指定欄位，其他行（含註解）原樣保留。"""
 
@@ -147,39 +225,32 @@ class EnvFile:
 
     @classmethod
     def load(cls, path):
-        with open(path, "r", encoding="utf-8-sig", newline="") as f:
-            return cls(f.read())
+        with open(path, "rb") as f:
+            return cls(f.read().decode("utf-8", "surrogateescape"))
 
-    def _index(self, key):
-        prefix = key + "="
-        for i, line in enumerate(self.lines):
-            if line.startswith(prefix):
-                return i
-        return -1
+    def _found(self, key):
+        return [e for e in env_entries("\n".join(self.lines)) if e[0] == key]
 
     def has(self, key):
-        return self._index(key) >= 0
+        return bool(self._found(key))
 
     def get(self, key):
-        i = self._index(key)
-        if i < 0:
-            return ""
-        v = self.lines[i][len(key) + 1:].strip()
-        if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
-            v = v[1:-1]
-        return v
+        found = self._found(key)
+        return found[-1][1] if found else ""
 
     def set(self, key, value):
         if "\n" in value or "\r" in value:
             raise Fail("欄位 %s 的值含有換行，無法寫入 .env" % key)
         line = "%s=%s" % (key, value)
-        i = self._index(key)
-        if i >= 0:
-            if self.lines[i] == line:
-                return False
-            self.lines[i] = line
-        else:
-            self.lines.append(line)
+        text = "\n".join(self.lines)
+        found = self._found(key)
+        if found and all(v == value for _k, v, _s, _e in found):
+            return False
+        # 同一個欄位寫了兩次就兩筆都換掉：只換一筆的話，舊的值還留在檔案裡
+        for _k, _v, s, e in reversed(found):
+            rest = text[e:].split("\n", 1)[0]
+            text = text[:s] + line + ("\n" if rest.strip() and not rest.startswith(" #") else "") + text[e:]
+        self.lines = text.split("\n") if found else self.lines + [line]
         self.changed = True
         return True
 
@@ -188,15 +259,7 @@ class EnvFile:
         self.changed = True
 
     def pairs(self):
-        out = {}
-        for line in self.lines:
-            m = re.match(r"^([A-Z][A-Z0-9_]*)=(.*)$", line)
-            if m:
-                v = m.group(2).strip()
-                if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
-                    v = v[1:-1]
-                out[m.group(1)] = v
-        return out
+        return {k: v for k, v, _s, _e in env_entries("\n".join(self.lines))}
 
     def render(self):
         return "\n".join(self.lines) + "\n"
@@ -226,7 +289,7 @@ def atomic_write(path, text, mode=0o600):
     d = os.path.dirname(path)
     tmp = os.path.join(d, ".%s.tmp.%s" % (os.path.basename(path), secrets.token_hex(4)))
     try:
-        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        with open(tmp, "w", encoding="utf-8", errors="surrogateescape", newline="\n") as f:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
@@ -328,7 +391,7 @@ def write_tails(env):
     except OSError:
         pass
     pairs = env.pairs()
-    tails = {k: v[-4:] for k, v in pairs.items() if k in names}
+    tails = {k: v[-4:] if v.strip() else "" for k, v in pairs.items() if k in names}
     os.makedirs(SPOOL_DIR, exist_ok=True)
     for d in (os.path.join(WORK, "spool"), SPOOL_DIR):
         fix_owner(d)

@@ -16,7 +16,7 @@ export default async function SavingSection() {
   const gateway = {
     live: gw.live,
     // 免費額度的模型不當候選：量一大就用完，也不是「改付這個價錢」。
-    configNames: cfg.filter((c) => c.pricing !== "free").map((c) => c.modelName),
+    configNames: cfg.filter((c) => c.pricing !== "free" && !c.noKey).map((c) => c.modelName),
     failed: gw.error !== null || cfg.length === 0,
   };
   const fxFailed = isLoadFailed(fx);

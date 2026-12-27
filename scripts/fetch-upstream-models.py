@@ -132,22 +132,91 @@ def log(msg):
     print("%s  %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg))
 
 
+# ── 讀 .env ──
+# 閘道拿到的值是 docker compose 讀出來的，所以這裡要跟它讀得一樣（規則用 docker compose config 逐項對照過，
+# 見 test-apply-upstream-key.py）。少認一種寫法，填好的金鑰就會變成「還沒填」，或被送錯內容而變成「已失效」。
+# 這一段在 apply-upstream-key.py、fetch-upstream-models.py、issue-key.py、local-setup.py 裡一字不差。沒有抽成共用檔，
+# 是因為主機上常常只更新其中一支，少了共用檔整支就跑不起來。要改就一起改，測試會比對。
+ENV_SPACE = r"[\t\v\f\r \x85\xa0]"
+ENV_KEY_RE = re.compile(r"(?:export%s+)?([\w.\-\[\]]+)%s*[=:]%s*" % (ENV_SPACE, ENV_SPACE, ENV_SPACE))
+ENV_QUOTED_RE = re.compile(r"\"((?:\\.|[^\"\\])*)\"|'((?:\\.|[^'\\])*)'", re.S)
+ENV_REF_RE = re.compile(r"\$(?:\$|([a-z_][a-z0-9_]*)|\{([a-z_][a-z0-9_]*)(?:(:?[-+?])|\}))", re.A | re.I)
+ENV_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "$": "$$"}
+
+
+def env_expand(text, known):
+    """展開 $名稱 與 ${名稱}。$$ 是一個 $；$ 後面不是名稱（例如 $1）就原樣留著。環境變數優先於前面讀到的值。"""
+    out = []
+    pos = 0
+    while True:
+        m = ENV_REF_RE.search(text, pos)
+        if not m:
+            return "".join(out) + text[pos:]
+        out.append(text[pos:m.start()])
+        pos = m.end()
+        name, op = m.group(1) or m.group(2), m.group(3)
+        if not name:
+            out.append("$")
+            continue
+        value = os.environ.get(name, known.get(name))
+        if op:
+            # 找到配對的右大括號，中間可以再包一層 ${...}
+            depth, end = 1, pos
+            while depth and end < len(text):
+                depth += {"{": 1, "}": -1}.get(text[end], 0)
+                end += 1
+            if depth:
+                return text   # 少了右大括號：compose 會直接報錯，這裡原樣留著
+            is_set = value is not None and (value != "" or op[0] != ":")
+            if op[-1] == "+" or (op[-1] == "-" and not is_set):
+                value = env_expand(text[pos:end - 1], known) if is_set or op[-1] == "-" else ""
+            pos = end
+        out.append(value or "")
+
+
+def env_entries(text):
+    """逐筆讀出 (名稱, 值, 起, 迄)。起迄是這一筆在 text 裡的位置，從名稱（或 export）到這一行或右引號為止。
+
+    同一個名稱出現兩次時兩筆都回，compose 用的是後面那一筆。讀不懂的行跳過。
+    """
+    out = []
+    known = {}
+    pos = 1 if text.startswith("\ufeff") else 0
+    while pos < len(text):
+        if text[pos].isspace():
+            pos += 1
+            continue
+        eol = text.find("\n", pos)
+        eol = len(text) if eol < 0 else eol
+        m = None if text[pos] == "#" else ENV_KEY_RE.match(text, pos)
+        if not m:
+            pos = eol
+            continue
+        q = ENV_QUOTED_RE.match(text, m.end())
+        if not q:
+            # 行尾註解的 # 前面要有半形空格才算，Tab 不算
+            value = env_expand(text[m.end():eol].split(" #", 1)[0].rstrip(), known)
+            end = m.start() + len(text[m.start():eol].rstrip("\r"))
+        elif q.group(2) is not None:
+            value = q.group(2).replace("\\'", "'")
+            end = q.end()
+        else:
+            value = env_expand(re.sub(r"\\([nrt$\"\\])", lambda e: ENV_ESCAPES.get(e.group(1), e.group(1)), q.group(1)), known)
+            end = q.end()
+        known[m.group(1)] = value
+        out.append((m.group(1), value, m.start(), end))
+        pos = end
+    return out
+# ── 讀 .env 結束 ──
+
+
 def env_pairs():
     """讀 .env，回 {名稱: 值}。值只存在這支腳本的記憶體裡，不會寫進輸出。"""
-    out = {}
     if not os.path.exists(ENV_PATH):
-        return out
-    with open(ENV_PATH, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            v = v.strip()
-            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
-                v = v[1:-1]
-            out[k.strip()] = v
-    return out
+        return {}
+    # 夾著不是 UTF-8 的字時照樣讀，其他行的金鑰不受影響
+    with open(ENV_PATH, "rb") as f:
+        return {k: v for k, v, _s, _e in env_entries(f.read().decode("utf-8", "surrogateescape"))}
 
 
 def get_json(url, headers):
@@ -354,10 +423,13 @@ def main():
 
     for name, value in sorted(env.items()):
         prov = provider_of(name)
-        if not prov or not value:
+        if not prov or not value.strip():
             continue
         entry = {"provider": prov, "ok": False, "count": 0, "models": [], "error": None, "_meta": []}
         try:
+            # 不先擋的話，錯誤訊息會把整把金鑰帶進紀錄檔與 _models.json
+            if not re.fullmatch(r"[\x20-\x7e]+", value):
+                raise ValueError("金鑰裡有換行、Tab 或中文，不能拿去問供應商")
             got = FETCHERS[prov](value)
             uniq = {}
             for m in got:

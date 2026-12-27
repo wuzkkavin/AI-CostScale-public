@@ -42,7 +42,7 @@ def run(work, extra_env=None):
 
 def read_env(work):
     d = {}
-    with open(os.path.join(work, ".env"), encoding="utf-8") as f:
+    with open(os.path.join(work, ".env"), encoding="utf-8", errors="surrogateescape") as f:
         for line in f:
             m = re.match(r"^([A-Z][A-Z0-9_]*)=(.*)$", line.rstrip("\n"))
             if m:
@@ -180,6 +180,44 @@ try:
     code, out = run(work)
     assert code == 0 and "COSTSCALE_SUBNET" not in read_env(work), out
     ok("舊 .env 沒有網段欄位：重跑不會自動加，維持預設網段")
+
+    # 11. 自己改過寫法的 .env：讀到的要跟 docker compose 一樣，填好的不能當成沒填去覆蓋
+    w3 = new_work()
+    try:
+        code, out = run(w3, {"CS_ADMIN_PASSWORD": FAKE_PW})
+        assert code == 0, out
+        p = os.path.join(w3, ".env")
+        with open(p, encoding="utf-8") as f:
+            t = f.read()
+        pw = read_env(w3)["DB_PASSWORD"]
+        for name, new in (("DB_PASSWORD", 'export DB_PASSWORD = "%s" # 資料庫' % pw), ("GEMINI_FREE_KEY_1", "GEMINI_FREE_KEY_1: %s # 主要" % FAKE_KEY_A),
+                          ("GEMINI_FREE_KEY_2", 'GEMINI_FREE_KEY_2="  "')):
+            t, n = re.subn(r"(?m)^%s=.*$" % name, lambda _m: new, t)
+            assert n == 1, name
+        with open(p, "wb") as f:
+            f.write(b"# \xa4\xa4\xa4\xe5\n" + t.encode("utf-8"))
+        code, out = run(w3)
+        assert code == 0, out
+        with open(p, "rb") as f:
+            after = f.read()
+        assert after == b"# \xa4\xa4\xa4\xe5\n" + t.encode("utf-8"), "已經填好的一個位元組都不能動"
+        assert (tails(w3)["GEMINI_FREE_KEY_1"], tails(w3)["GEMINI_FREE_KEY_2"]) == (FAKE_KEY_A[-4:], "")
+        code, out = run(w3, {"CS_ACTION": "add-key", "CS_GEMINI_FREE_KEY": FAKE_KEY_B})
+        assert code == 0 and read_env(w3)["GEMINI_FREE_KEY_2"] == FAKE_KEY_B, out
+        code, out = run(w3, {"CS_ACTION": "remove-key", "CS_REMOVE_KEY": "GEMINI_FREE_KEY_1"})
+        assert code == 0 and tails(w3)["GEMINI_FREE_KEY_1"] == "lder", out
+        with open(p, "rb") as f:
+            assert FAKE_KEY_A.encode() not in f.read()
+    finally:
+        shutil.rmtree(w3, ignore_errors=True)
+    ok("自己改過寫法的 .env（export、冒號、引號、行尾註解、不是 UTF-8）：不重產密碼、不蓋金鑰，移除得掉")
+
+    # 12. 換掉一個欄位時不動同一行的其他內容；同名寫了兩次就兩筆都換
+    for before, want in (("A=1\nexport K = 'v' # n\nB=2\n", "A=1\nK=new # n\nB=2\n"), ('A="1" K="v" B=2\n', 'A="1" K=new\n B=2\n'),
+                         ("K='v'# n\n", "K=new\n# n\n"), ("K=a\nK=b\n", "K=new\nK=new\n"), ("A=1\n", "A=1\nK=new\n")):
+        e = mod.EnvFile(before)
+        assert e.set("K", "new") is True and e.render() == want and e.get("K") == "new" and e.set("K", "new") is False, (before, e.render())
+    ok("換掉欄位：同一行的註解與其他欄位都還在，寫了兩次的兩筆都換掉")
 finally:
     shutil.rmtree(work, ignore_errors=True)
 

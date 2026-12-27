@@ -14,7 +14,8 @@
  *
  * 只能在伺服器端用（會讀檔、查資料庫）。要給 client component 的話，傳 `notesOf()` 的結果。
  */
-import { listConfigCatalog, providerOfModel, type PricingType } from "@/lib/keys";
+import { NO_KEY_NOTE, PROJECT_UNSET_NOTE } from "@/lib/apps-models";
+import { listConfigCatalog, namesWithoutKey, providerOfModel, type PricingType } from "@/lib/keys";
 import { countCallsByModelGroup, listCreditPoolProjects } from "@/lib/db";
 import { kindOfDeployment, KIND_ORDER, type ModelKind } from "@/lib/model-kind";
 
@@ -37,6 +38,8 @@ export type ModelCatalogRow = {
   account: string;
   pricing: PricingType;
   keyCount: number;
+  /** 一把金鑰都還沒填，現在不能用。看不出有沒有填時是 false。 */
+  noKey: boolean;
   isWildcard: boolean;
   /** 實際模型、通道、帳號完全相同的其他名稱。 */
   sameAs: string[];
@@ -101,12 +104,14 @@ export async function getModelCatalog(): Promise<ModelCatalog> {
     else bySig.set(k, [name]);
   }
 
+  const without = namesWithoutKey(entries);
   const rows: ModelCatalogRow[] = [];
   for (const [name, v] of byName) {
     const isBridge = v.provider === "訂閱橋接";
+    const noKey = !isBridge && without.has(name);
     const account =
       v.project === ""
-        ? "專案還沒設定"
+        ? PROJECT_UNSET_NOTE
         : v.project
           ? (projectLabels[v.project] ?? `專案 ${v.project}`)
           : isBridge
@@ -121,11 +126,12 @@ export async function getModelCatalog(): Promise<ModelCatalog> {
     const parts = [
       v.backend !== name && !isBridge ? v.backend : null,
       v.project === ""
-        ? `${v.provider}（專案還沒設定）`
+        ? `${v.provider}（${PROJECT_UNSET_NOTE}）`
         : v.project
           ? `${v.provider}（${projectLabels[v.project] ?? v.project}）`
           : v.provider,
       PRICING_TEXT[v.pricing],
+      noKey ? NO_KEY_NOTE : null,
     ].filter(Boolean);
     rows.push({
       name,
@@ -135,6 +141,7 @@ export async function getModelCatalog(): Promise<ModelCatalog> {
       account,
       pricing: v.pricing,
       keyCount: v.filled.size,
+      noKey,
       isWildcard: v.isWildcard,
       sameAs,
       calls: calls ? (calls[name] ?? { ok: 0, fail: 0 }) : null,

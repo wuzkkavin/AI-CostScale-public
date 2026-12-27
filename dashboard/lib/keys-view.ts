@@ -51,11 +51,24 @@ export function keyState(
   return { tone: "ok", label: "正常", detail: passed };
 }
 
-/** 看不看得到這把金鑰用了多少。看不到時一律不能當成沒用過。 */
+/** 沒填的這一格是模型僅有的一格，不能移除時怎麼說。萬用規則沒有「停用」可以按，要另外講。 */
+export function onlySlotReason(names: string[]): string {
+  const rules = names.filter((n) => n.includes("*")).join("、");
+  const models = names.filter((n) => !n.includes("*")).join("、");
+  return [
+    `這一格還沒填金鑰，但 ${names.join("、")} 只有這一格，所以不能移除。`,
+    "想用的話，按「新增供應商金鑰」補一把到同一個模型名稱，再回來移除這一格。",
+    models ? `不想用 ${models}，到下面的「模型」把它停用。` : "",
+    rules ? `${rules} 是萬用規則，不能在畫面上停用。不想用就不用處理，留著不影響其他模型；要整條拿掉，照說明在主機上改。` : "",
+  ].join("");
+}
+
+/** 看不看得到這把金鑰用了多少。看不到時一律不能當成沒用過；還沒填的那一格沒有金鑰，談不上用量。 */
 export function usageState(
-  row: Pick<UpstreamKeyRow, "deployments">,
+  row: Pick<UpstreamKeyRow, "tail" | "deployments">,
   opts: { gatewayDown: boolean; usageUnknown: boolean }
-): "known" | "failed" | "unmatched" {
+): "known" | "failed" | "unmatched" | "unfilled" {
+  if (isPlaceholderTail(row.tail)) return "unfilled";
   if (opts.usageUnknown) return "failed";
   // 用量是照閘道給的編號對的：連不上閘道，或有模型設定還沒載入，就對不齊。
   if (opts.gatewayDown || row.deployments.some((d) => !d.deploymentId)) return "unmatched";

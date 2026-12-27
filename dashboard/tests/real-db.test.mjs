@@ -1019,6 +1019,81 @@ if (!server) {
     assert.deepEqual([await db.createQuotaPool(quota), await db.createQuotaPool({ ...quota, limitRpd: 99 })], ["ok", "exists"]);
     const row = (await db.listQuotaPools()).find((p) => p.model_name === "t-free");
     assert.deepEqual([row.poolLimitRpd, row.limit_tpd, row.source, row.enabled], [60, null, "user", true]);
+    // 還沒填金鑰的模型是 0 把，資料表最少要 1
+    assert.equal(await db.createQuotaPool({ ...quota, modelName: "t-empty", keyCount: 0 }), "ok");
+  });
+
+  test("額度使用率：帶出最後收到的時間，超過一小時算舊，跟總覽同一條規則", async () => {
+    await q("DELETE FROM costscale.sub_usage");
+    await q("DELETE FROM costscale.sub_usage_history");
+    for (const [provider, age, reset] of [["fresh", "59 minutes", "3 days"], ["old", "61 minutes", "3 days"], ["gone", "5 days", "-1 days"]]) {
+      await q(
+        `INSERT INTO costscale.sub_usage (provider, window_label, window_seconds, used_percent, remaining_percent, reset_at, plan, limit_reached, fetched_at)
+         VALUES ($1, 'Weekly', 604800, 40, 60, now() + $3::interval, 'Plus', FALSE, now() - $2::interval)`,
+        [provider, age, reset]
+      );
+      await q(
+        `INSERT INTO costscale.sub_usage_history (provider, window_label, used_percent, remaining_percent, reset_at, fetched_at)
+         SELECT provider, window_label, used_percent, remaining_percent, reset_at, fetched_at FROM costscale.sub_usage WHERE provider = $1`,
+        [provider]
+      );
+    }
+    const { rows, error } = await db.getSubQuotaUsage();
+    assert.equal(error, null);
+    const by = Object.fromEntries(rows.map((r) => [r.provider, r]));
+    assert.deepEqual([by.fresh.stale, by.old.stale, by.gone.stale], [false, true, true]);
+    assert.deepEqual([by.fresh.ageMinutes, by.old.ageMinutes], [59, 61]);
+    assert.ok(by.gone.resetAt < new Date() && by.gone.currentResetAt === null);
+    const home = Object.fromEntries((await db.listSubUsage()).map((r) => [r.provider, r]));
+    for (const p of ["fresh", "old", "gone"]) {
+      assert.deepEqual([by[p].stale, by[p].ageMinutes, by[p].fetchedAt], [home[p].stale, home[p].ageMinutes, home[p].fetchedAt], p);
+    }
+    await q("DELETE FROM costscale.sub_usage");
+    await q("DELETE FROM costscale.sub_usage_history");
+  });
+
+  test("額度使用率：這週中途歸零過，這週已用跟總覽一樣是最後的數字，另外帶出最高到過多少", async () => {
+    await q("DELETE FROM costscale.sub_usage");
+    await q("DELETE FROM costscale.sub_usage_history");
+    // 每一項：這週依序收到的數字；前面都有兩個已結束的週期，各到過 20 與 30
+    const weeks = { reset: [60, 22, 47, 50, 0, 25], full: [100, 0, 10], small: [40, 36, 35], climbing: [10, 30], slow: [60, 57, 54, 51], back: [30, 10, 55] };
+    const add = (provider, used, reset, ago) =>
+      q(
+        `INSERT INTO costscale.sub_usage_history (provider, window_label, used_percent, remaining_percent, reset_at, fetched_at)
+         VALUES ($1, 'Weekly', $2::numeric, 100 - $2::numeric, date_trunc('hour', now()) + $3::interval, now() - $4::interval)`,
+        [provider, used, reset, ago]
+      );
+    for (const [provider, used] of Object.entries(weeks)) {
+      await add(provider, 20, "-11 days", "12 days");
+      // 已結束的週期中途也歸零過：算法不變，看的是最高的 30
+      await add(provider, 30, "-4 days", "6 days");
+      await add(provider, 2, "-4 days", "5 days");
+      for (const [i, u] of used.entries()) await add(provider, u, "3 days", `${(used.length - i) * 15 - 10} minutes`);
+      await q(
+        `INSERT INTO costscale.sub_usage (provider, window_label, window_seconds, used_percent, remaining_percent, reset_at, plan, limit_reached, fetched_at)
+         SELECT provider, window_label, 604800, used_percent, remaining_percent, reset_at, 'Plus', FALSE, fetched_at
+           FROM costscale.sub_usage_history WHERE provider = $1 ORDER BY fetched_at DESC LIMIT 1`,
+        [provider]
+      );
+    }
+    const { rows, error } = await db.getSubQuotaUsage();
+    assert.equal(error, null);
+    const by = Object.fromEntries(rows.map((r) => [r.provider, r]));
+    const home = Object.fromEntries((await db.listSubUsage()).map((r) => [r.provider, r.usedPercent]));
+    for (const [p, used] of Object.entries(weeks)) {
+      assert.equal(by[p].currentUsed, used.at(-1), p);
+      assert.equal(by[p].currentUsed, home[p], p);
+      assert.equal(by[p].currentPeak, Math.max(...used), p);
+      assert.deepEqual([by[p].endedCycles, by[p].avgPeak, by[p].maxPeak, by[p].fullCycles], [2, 25, 30, 0], p);
+    }
+    assert.deepEqual(
+      Object.keys(weeks).map((p) => [p, by[p].currentDropTo]),
+      [["reset", 0], ["full", 0], ["small", null], ["climbing", null], ["slow", 51], ["back", 10]]
+    );
+    // 這週用滿過，歸零之後現在只有一成：不能說成用太少
+    assert.equal(by.full.recommendation, "hit-limit");
+    await q("DELETE FROM costscale.sub_usage");
+    await q("DELETE FROM costscale.sub_usage_history");
   });
 
   test("同時重新簽發 10 個不同軟體，閘道正常：全部成功", async () => {

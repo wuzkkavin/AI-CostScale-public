@@ -37,6 +37,9 @@
   margin-bottom: var(--space-sm);
   font-size: var(--text-sm);
 }
+.subs-use + .subs-sub {
+  margin-bottom: var(--space-sm);
+}
 .subs-use .subs-sub {
   margin-top: 0;
 }

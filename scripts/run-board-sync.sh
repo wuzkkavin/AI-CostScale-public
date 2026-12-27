@@ -6,7 +6,17 @@
 # 實作在 dashboard/lib/board-write.ts。
 set -e
 cd /opt/costscale
-TOKEN=$(grep "^ALERT_CRON_TOKEN=" .env | cut -d= -f2-)
+# 讀 .env 的一個設定。直接問 docker compose 讀到什麼，export、引號、行尾註解都不會讀錯；
+# 太舊的版本沒有 --environment，才自己找那一行。先 unset，免得拿到這台主機同名的環境變數。
+env_get() {
+    local all
+    if all=$(unset "$1"; docker compose config --environment 2>/dev/null </dev/null); then
+        printf '%s\n' "$all" | sed -n "s/^$1=//p" | tail -n 1
+    else
+        grep "^$1=" .env | tail -n 1 | cut -d= -f2- | tr -d '\r"' || true
+    fi
+}
+TOKEN=$(env_get ALERT_CRON_TOKEN)
 if [ -z "$TOKEN" ]; then
   echo "錯誤：.env 缺 ALERT_CRON_TOKEN"
   exit 1

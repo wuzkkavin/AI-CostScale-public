@@ -251,7 +251,7 @@ const skip = process.platform === "win32" && !existsSync(bash) ? "這台電腦�
 
 const SITE = "PUBLIC_DASHBOARD_URL=https://dash.example.test/\n";
 /** container：儀表板容器裡的環境變數。url 是腳本最後呼叫的網址。 */
-function runScript({ body = "", code = "200", curlExit = 0, env = "ALERT_CRON_TOKEN=t\n" + SITE, container = {} }) {
+function runScript({ body = "", code = "200", curlExit = 0, env = "ALERT_CRON_TOKEN=t\n" + SITE, container = {}, compose = "" }) {
   const dir = mkdtempSync(path.join(tmpdir(), "check-budgets-"));
   try {
     const source = readFileSync(new URL("../../scripts/check-budgets.sh", import.meta.url), "utf8");
@@ -259,18 +259,20 @@ function runScript({ body = "", code = "200", curlExit = 0, env = "ALERT_CRON_TO
     assert.ok(source.includes(cd));
     // curl 與 docker 換成函式：不會連到任何網站或容器
     const fakes = [
-      'curl() { printf "%s" "${!#}" > url.txt; printf "%s\\n%s" "$FAKE_BODY" "$FAKE_CODE"; return "$FAKE_EXIT"; }',
-      'docker() { if [ "$1" = ps ]; then [ -z "$FAKE_BOX" ] || echo box; else eval "printf %s \\"\\${BOX_$4:-}\\""; fi; }',
+      'curl() { printf "%s" "${!#}" > url.txt; printf "%s\\n" "$@" > args.txt; printf "%s\\n%s" "$FAKE_BODY" "$FAKE_CODE"; return "$FAKE_EXIT"; }',
+      // FAKE_COMPOSE：docker compose 讀到的 .env；沒給就當成舊版，不支援直接列出來
+      'docker() { if [ "$1" = compose ]; then [ -n "$FAKE_COMPOSE" ] && printf "%s\\n" "$FAKE_COMPOSE"; elif [ "$1" = ps ]; then [ -z "$FAKE_BOX" ] || echo box; else eval "printf %s \\"\\${BOX_$4:-}\\""; fi; }',
     ];
     writeFileSync(path.join(dir, "run.sh"), source.replace(cd, () => `\n${fakes.join("\n")}\n`));
     writeFileSync(path.join(dir, ".env"), env);
     const r = spawnSync(bash, ["run.sh"], {
       cwd: dir, encoding: "utf8", windowsHide: true,
-      env: { ...process.env, FAKE_BODY: body, FAKE_CODE: code, FAKE_EXIT: String(curlExit),
+      env: { ...process.env, FAKE_COMPOSE: compose, FAKE_BODY: body, FAKE_CODE: code, FAKE_EXIT: String(curlExit),
         FAKE_BOX: Object.keys(container).length ? "1" : "", ...Object.fromEntries(Object.entries(container).map(([k, v]) => [`BOX_${k}`, v])) },
     });
     const url = path.join(dir, "url.txt");
     urlCalled = existsSync(url) ? readFileSync(url, "utf8") : null;
+    tokenSent = existsSync(url) ? /Bearer (.*)/.exec(readFileSync(path.join(dir, "args.txt"), "utf8"))[1] : null;
     return { exit: r.status, log: r.stdout };
   } finally {
     rmSync(dir, { recursive: true });
@@ -278,6 +280,28 @@ function runScript({ body = "", code = "200", curlExit = 0, env = "ALERT_CRON_TO
 }
 
 let urlCalled = null;
+let tokenSent = null;
+
+test("排程腳本：.env 的值以 docker compose 讀到的為準；docker compose 太舊時自己找，後面那一行算數", { skip }, () => {
+  const env = `export ALERT_CRON_TOKEN = "t1" # 註解\nPUBLIC_DASHBOARD_URL: https://dash.example.test\n`;
+  runScript({ env, compose: "ALERT_CRON_TOKEN=t1\nPUBLIC_DASHBOARD_URL=https://dash.example.test" });
+  assert.deepEqual([tokenSent, urlCalled], ["t1", "https://dash.example.test/api/budgets/check"]);
+  runScript({ env: `ALERT_CRON_TOKEN=old\nALERT_CRON_TOKEN="a=b="\r\n${SITE}` });
+  assert.equal(tokenSent, "a=b=");
+  const blank = runScript({ env: `ALERT_CRON_TOKEN=""\n${SITE}`, compose: "ALERT_CRON_TOKEN=\nX=1" });
+  assert.match(blank.log, /未設定 ALERT_CRON_TOKEN/);
+});
+
+test("排程腳本讀 .env 都用同一段 env_get，不直接找那一行", () => {
+  const at = (n) => readFileSync(new URL(`../../scripts/${n}`, import.meta.url), "utf8");
+  const part = (s) => /env_get\(\) \{\n[\s\S]*?\n\}\n/.exec(s)?.[0];
+  const names = ["check-budgets.sh", "run-billing-fetch.sh", "run-board-sync.sh", "run-fx-fetch.sh", "run-gcp-fetch.sh", "run-sub-usage-fetch.sh"];
+  for (const n of names) {
+    assert.ok(part(at(n)), n);
+    assert.equal(part(at(n)), part(at(names[0])), n);
+    assert.doesNotMatch(at(n).replace(part(at(n)), ""), /grep[^\n]*\.env/, n);
+  }
+});
 
 test("排程腳本：網址先看 .env，再問儀表板容器；都沒有就留紀錄、結束碼 1，不會去呼叫別人的網址", { skip }, () => {
   runScript({});

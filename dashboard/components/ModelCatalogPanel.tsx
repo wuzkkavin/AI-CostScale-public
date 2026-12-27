@@ -98,7 +98,7 @@ function ModelTable({ groups, facts, actions, gatewayDown, label }: TableProps) 
                 const judged = !isBridge && !r.isWildcard;
                 // 手機上預設收進「詳細」；有問題的那一格留在外面。
                 const noPrice = judged && fact && priceView(fact.deployment).kind === "zero";
-                const troubled = judged && fact?.backends.some((b) => backendState(b).todo);
+                const troubled = r.noKey || (judged && fact?.backends.some((b) => backendState(b).todo));
                 return (
                   <FoldRow key={r.name} name={r.name} search={searchText(r, fact)}>
                     <td className="t-name">
@@ -138,7 +138,12 @@ function ModelTable({ groups, facts, actions, gatewayDown, label }: TableProps) 
                       )}
                     </td>
                     <td data-label="狀態" className={troubled ? undefined : "keys-fold"}>
-                      {r.isWildcard ? (
+                      {r.noKey ? (
+                        <>
+                          <span className="keys-warn">不能用</span>
+                          <small>還沒填金鑰</small>
+                        </>
+                      ) : r.isWildcard ? (
                         <span className="keys-muted">萬用規則，不判斷</span>
                       ) : fact && !isBridge ? (
                         fact.backends.map((b) => <State key={b.backendModel} backend={b} />)
@@ -182,9 +187,13 @@ export default function ModelCatalogPanel({
   const subscription = catalog.groups.filter((g) => g.kind === "訂閱");
   const main = catalog.groups.filter((g) => g.kind !== "訂閱");
   const items = (groups: Group[]) => groups.flatMap((g) => g.rows.map((r) => searchText(r, facts.get(r.name))));
-  const todo = [...facts.values()].flatMap((f) =>
-    f.backends.map((b) => ({ name: f.modelName, backend: b, state: backendState(b) })).filter((t) => t.state.todo)
-  );
+  // 還沒填金鑰的本來就沒在用，不列進要處理的。
+  const noKey = new Set(catalog.rows.filter((r) => r.noKey).map((r) => r.name));
+  const todo = [...facts.values()]
+    .filter((f) => !noKey.has(f.modelName))
+    .flatMap((f) =>
+      f.backends.map((b) => ({ name: f.modelName, backend: b, state: backendState(b) })).filter((t) => t.state.todo)
+    );
 
   return (
     <section className="block tight" id="models">

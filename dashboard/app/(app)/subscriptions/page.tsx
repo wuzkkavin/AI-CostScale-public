@@ -38,7 +38,7 @@ export default async function SubscriptionsPage() {
             }
       }
       today={taipeiDay(new Date())}
-      usage={<SubUsagePanel status={subQuota} />}
+      usage={<SubUsagePanel status={subQuota} now={new Date()} />}
       settings={
         <FxSettingsClient
           initialFx={settings.fx_usd_twd ?? "32.5"}

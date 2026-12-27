@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Button, Dialog, DialogClose, Field, Notice, useConfirm } from "@/components/ui";
 import { groupDeployments } from "@/lib/model-kind";
+import { exampleModel } from "@/lib/apps-models";
 import { connectSnippet } from "@/lib/apps-view";
 import { CopyButton, type Gateway } from "./shared";
 
@@ -33,10 +34,8 @@ export function KeyDialog({
   const confirm = useConfirm();
   const { appName, key, mode, warnings } = issued;
   const groups = groupDeployments(models);
-  // 範例優先挑免費的文字模型，第一次測試不花錢；沒有才用第一個。
-  const text = groups.find((g) => g.group === "文字")?.items ?? [];
-  const [model, setModel] = useState(
-    () => text.find((m) => gateway.notes[m]?.includes("免費")) ?? text[0] ?? models[0] ?? ""
+  const [model, setModel] = useState(() =>
+    exampleModel(groups.find((g) => g.group === "文字")?.items ?? [], models, gateway.notes)
   );
   const [copied, setCopied] = useState(false);
   const snippet = connectSnippet(key, gateway.url, model);

@@ -3,8 +3,17 @@
 #（VPS 本身沒有 pip，沿用 run-gcp-fetch.sh 的做法，不污染主機環境）
 set -e
 cd /opt/costscale
-DB_PASSWORD=$(grep "^DB_PASSWORD=" .env | cut -d= -f2)
-env_get() { grep -m1 "^$1=" .env | cut -d= -f2- || true; }
+# 讀 .env 的一個設定。直接問 docker compose 讀到什麼，export、引號、行尾註解都不會讀錯；
+# 太舊的版本沒有 --environment，才自己找那一行。先 unset，免得拿到這台主機同名的環境變數。
+env_get() {
+    local all
+    if all=$(unset "$1"; docker compose config --environment 2>/dev/null </dev/null); then
+        printf '%s\n' "$all" | sed -n "s/^$1=//p" | tail -n 1
+    else
+        grep "^$1=" .env | tail -n 1 | cut -d= -f2- | tr -d '\r"' || true
+    fi
+}
+DB_PASSWORD=$(env_get DB_PASSWORD)
 BQ_JOB_PROJECT=$(env_get BQ_JOB_PROJECT)
 BQ_TABLE_VERTEX=$(env_get BQ_TABLE_VERTEX)
 BQ_TABLE_AISTUDIO=$(env_get BQ_TABLE_AISTUDIO)

@@ -2,6 +2,16 @@
 import { isLoadFailed, markLoadFailed } from "@/lib/load-state";
 import { getPool } from "./core";
 
+/**
+ * 超過一小時沒抓到就當舊資料（正常每 15 分鐘抓一次）。總覽與訂閱頁用同一條規則。
+ * 橋接跑在家用主機上，關機時會停在舊值。
+ */
+const SUB_USAGE_STALE_MS = 60 * 60_000;
+function subUsageAge(fetchedAt: Date, now: number): { ageMinutes: number; stale: boolean } {
+  const age = now - fetchedAt.getTime();
+  return { ageMinutes: Math.round(age / 60_000), stale: age > SUB_USAGE_STALE_MS };
+}
+
 export type SubUsageRow = {
   provider: string;
   windowLabel: string;
@@ -13,7 +23,7 @@ export type SubUsageRow = {
   fetchedAt: Date;
   /** 距離最後一次抓取的分鐘數。判斷放在資料層，避免在 render 裡讀時鐘。 */
   ageMinutes: number;
-  /** 超過一小時沒抓到就當舊資料——橋接跑在家用主機上，關機時會停在舊值。 */
+  /** 見 subUsageAge。 */
   stale: boolean;
   /**
    * 燃燒速率（D-3）：本重置週期內，每天用掉幾個百分點。
@@ -103,8 +113,7 @@ export async function listSubUsage(): Promise<SubUsageRow[]> {
       plan: r.plan,
       limitReached: r.limit_reached,
       fetchedAt: new Date(r.fetched_at),
-      ageMinutes: Math.round((now - new Date(r.fetched_at).getTime()) / 60_000),
-      stale: now - new Date(r.fetched_at).getTime() > 60 * 60_000,
+      ...subUsageAge(new Date(r.fetched_at), now),
       ...(() => {
         const rate = burn.get(`${r.provider}|${r.window_label}`) ?? null;
         const resetMs = r.reset_at ? new Date(r.reset_at).getTime() : null;
@@ -321,9 +330,19 @@ export type SubQuotaRow = {
   endedCycles: number;
   /** 已結束週期中峰值 >= 100 的個數 */
   fullCycles: number;
-  /** 本週（尚未結束）目前的累計 used；沒有進行中的週期是 null */
+  /** 本週（尚未結束）最後一次收到的 used，與總覽同一格資料；沒有進行中的週期是 null */
   currentUsed: number | null;
+  /** 本週到過的最高 used。供應商會在週期中途提前歸零而重置時間不變，那時它會比 currentUsed 高 */
+  currentPeak: number | null;
+  /** 本週中途掉下來（比先前最高低 5 個百分點以上）之後的最低 used；沒掉過是 null */
+  currentDropTo: number | null;
   currentResetAt: Date | null;
+  /** 最後一次收到的重置時間。已經過了就代表手上是上一個週期的舊數字；沒有進行中的週期時，上面那一欄是 null，這裡仍有值 */
+  resetAt: Date | null;
+  /** 最後一次收到數字的時間與它有多舊。stale 的規則與總覽相同，見 subUsageAge */
+  fetchedAt: Date;
+  ageMinutes: number;
+  stale: boolean;
   /** 對應的 5 小時視窗；對不上是 null。fiveHourFull 是過去 30 天峰值 >= 100 的週期數 */
   fiveHourLabel: string | null;
   fiveHourFull: number | null;
@@ -344,21 +363,31 @@ export type SubQuotaStatus = {
   error: string | null;
 };
 
+/**
+ * 本週要看的是最高到過多少，不是現在的數字：這週已經用滿、供應商中途歸零之後現在只有兩成，
+ * 看現在的數字會說「用太少，可以降級」，但降級之後下次一樣會不夠用。
+ */
 export function recommendSubQuota(input: {
   endedCycles: number;
   avgPeak: number | null;
   maxPeak: number | null;
-  currentUsed: number | null;
+  currentPeak: number | null;
 }): SubQuotaRecommendation {
-  const { endedCycles, avgPeak, maxPeak, currentUsed } = input;
+  const { endedCycles, avgPeak, maxPeak, currentPeak } = input;
   if (endedCycles < 2) return "insufficient";
-  if ((maxPeak ?? 0) >= 100 || (currentUsed ?? 0) >= 100) return "hit-limit";
+  if ((maxPeak ?? 0) >= 100 || (currentPeak ?? 0) >= 100) return "hit-limit";
   if ((avgPeak ?? 0) === 0 && (maxPeak ?? 0) === 0) return "never-used";
   if ((avgPeak ?? 0) < 30 && (maxPeak ?? 0) < 50) return "downgrade";
   return "moderate";
 }
 
 export async function getSubQuotaUsage(): Promise<SubQuotaStatus> {
+  const now = Date.now();
+  const received = (r: { reset_at: string | Date | null; fetched_at: string | Date }) => ({
+    resetAt: r.reset_at ? new Date(r.reset_at) : null,
+    fetchedAt: new Date(r.fetched_at),
+    ...subUsageAge(new Date(r.fetched_at), now),
+  });
   try {
     const { rows } = await getPool().query(
       `WITH h AS (
@@ -378,10 +407,14 @@ export async function getSubQuotaUsage(): Promise<SubQuotaStatus> {
        ), cyc AS (
          SELECT *, SUM(b) OVER (PARTITION BY provider, window_label ORDER BY fetched_at) AS cid
            FROM brk
+       ), run AS (
+         SELECT *, MAX(u) OVER (PARTITION BY provider, window_label, cid ORDER BY fetched_at) AS top
+           FROM cyc
        ), cycles AS (
          SELECT provider, window_label, cid, MAX(u) AS peak,
+                MIN(u) FILTER (WHERE u < top - 5) AS drop_to,
                 (array_agg(reset_at ORDER BY fetched_at DESC))[1] AS end_at
-           FROM cyc
+           FROM run
           GROUP BY provider, window_label, cid
        ), cycles2 AS (
          -- 只有最後一個週期可能是「本週目前」；被新週期取代的（提前重置）一律已結束，
@@ -393,19 +426,21 @@ export async function getSubQuotaUsage(): Promise<SubQuotaStatus> {
                  AND COALESCE(end_at > now(), false)) AS is_cur
            FROM cycles
        )
-       SELECT c.provider, c.window_label, s.window_seconds, s.plan,
+       SELECT c.provider, c.window_label, s.window_seconds, s.plan, s.reset_at, s.fetched_at,
+              s.used_percent::float8 AS last_used,
               COUNT(*) FILTER (WHERE c.ended)::int AS ended_n,
               AVG(c.peak) FILTER (WHERE c.ended)::float8 AS avg_peak,
               MAX(c.peak) FILTER (WHERE c.ended)::float8 AS max_peak,
               COUNT(*) FILTER (WHERE c.ended AND c.peak >= 100)::int AS full_ended,
               COUNT(*) FILTER (WHERE c.peak >= 100)::int AS full_all,
-              (array_agg(c.peak ORDER BY c.end_at DESC) FILTER (WHERE c.is_cur))[1]::float8 AS cur_used,
+              MAX(c.peak) FILTER (WHERE c.is_cur)::float8 AS cur_peak,
+              MIN(c.drop_to) FILTER (WHERE c.is_cur)::float8 AS cur_drop,
               MAX(c.end_at) FILTER (WHERE c.is_cur) AS cur_reset
          FROM cycles2 c
          JOIN costscale.sub_usage s
            ON s.provider = c.provider AND s.window_label = c.window_label
         WHERE s.window_seconds IN (18000, 604800)
-        GROUP BY c.provider, c.window_label, s.window_seconds, s.plan
+        GROUP BY c.provider, c.window_label, s.window_seconds, s.plan, s.reset_at, s.fetched_at, s.used_percent
         ORDER BY c.provider, c.window_label`
     );
     const weekly = rows.filter((r) => Number(r.window_seconds) === 604800);
@@ -423,7 +458,7 @@ export async function getSubQuotaUsage(): Promise<SubQuotaStatus> {
       const endedCycles = Number(w.ended_n);
       const avgPeak = w.avg_peak === null ? null : Number(w.avg_peak);
       const maxPeak = w.max_peak === null ? null : Number(w.max_peak);
-      const currentUsed = w.cur_used === null ? null : Number(w.cur_used);
+      const currentPeak = w.cur_peak === null ? null : Number(w.cur_peak);
       out.push({
         provider: w.provider,
         windowLabel: w.window_label,
@@ -432,11 +467,14 @@ export async function getSubQuotaUsage(): Promise<SubQuotaStatus> {
         maxPeak,
         endedCycles,
         fullCycles: Number(w.full_ended),
-        currentUsed,
+        currentUsed: currentPeak === null ? null : Number(w.last_used),
+        currentPeak,
+        currentDropTo: w.cur_drop === null ? null : Number(w.cur_drop),
         currentResetAt: w.cur_reset ? new Date(w.cur_reset) : null,
+        ...received(w),
         fiveHourLabel: match ? match.window_label : null,
         fiveHourFull: match ? Number(match.full_all) : null,
-        recommendation: recommendSubQuota({ endedCycles, avgPeak, maxPeak, currentUsed }),
+        recommendation: recommendSubQuota({ endedCycles, avgPeak, maxPeak, currentPeak }),
       });
     }
     // 對不上週視窗的 5 小時視窗不硬配，單獨列
@@ -451,7 +489,10 @@ export async function getSubQuotaUsage(): Promise<SubQuotaStatus> {
         endedCycles: 0,
         fullCycles: 0,
         currentUsed: null,
+        currentPeak: null,
+        currentDropTo: null,
         currentResetAt: null,
+        ...received(f),
         fiveHourLabel: f.window_label,
         fiveHourFull: Number(f.full_all),
         recommendation: "five-hour-only",

@@ -20,7 +20,10 @@ type Option = {
   backendModel: string;
   provider: string;
   pricing: string;
+  /** 連沒填的格子也在內，取新代號時才不會重複。 */
   envNames: string[];
+  /** 真的有填的金鑰有幾把。 */
+  keyCount: number;
 };
 
 const PROVIDERS = [
@@ -249,7 +252,11 @@ function AddKeyDialog({
         label="加到哪個模型名稱"
         hint={
           <>
-            {isNew ? "自己取名字、自己挑模型。" : "加進去之後，會和原有的金鑰輪流使用，打的是同一個模型。"}
+            {isNew
+              ? "自己取名字、自己挑模型。"
+              : chosen?.keyCount === 0
+                ? "這個模型還沒有能用的金鑰，加進去就能用。"
+                : "加進去之後，會和原有的金鑰輪流使用，打的是同一個模型。"}
             {unlisted.length > 0 ? ` 另有 ${unlisted.length} 個模型名稱不能用金鑰新增，所以沒有列出：${unlisted.join("、")}。` : ""}
           </>
         }
@@ -264,7 +271,7 @@ function AddKeyDialog({
         >
           {choices.map((o) => (
             <option key={o.modelName} value={o.modelName}>
-              {o.modelName}：{o.backendModel.slice(o.backendModel.indexOf("/") + 1)}（現有 {o.envNames.length} 把）
+              {o.modelName}：{o.backendModel.slice(o.backendModel.indexOf("/") + 1)}（{o.keyCount > 0 ? `現有 ${o.keyCount} 把` : "還沒填金鑰"}）
             </option>
           ))}
           <option value={NEW_GROUP}>＋ 開一個新的模型名稱</option>

@@ -5,10 +5,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# 讀 .env 的一個設定。直接問 docker compose 讀到什麼，export、引號、行尾註解都不會讀錯；
+# 太舊的版本沒有 --environment，才自己找那一行。先 unset，免得拿到這台主機同名的環境變數。
+env_get() {
+    local all
+    if all=$(unset "$1"; docker compose config --environment 2>/dev/null </dev/null); then
+        printf '%s\n' "$all" | sed -n "s/^$1=//p" | tail -n 1
+    else
+        grep "^$1=" .env | tail -n 1 | cut -d= -f2- | tr -d '\r"' || true
+    fi
+}
+
 # 讀一個設定：先看 .env，沒有就問執行中的儀表板容器（docker-compose.vps.yml 給的值只有它知道）。
 setting() {
     local v cid
-    v=$(grep -m1 "^$1=" .env | cut -d= -f2- | tr -d '\r"' || true)
+    v=$(env_get "$1")
     if [ -z "$v" ]; then
         cid=$(docker ps -q --filter "label=com.docker.compose.project.working_dir=$(pwd)" \
             --filter "label=com.docker.compose.service=dashboard" 2>/dev/null </dev/null | head -n 1 || true)
@@ -17,8 +28,7 @@ setting() {
     printf '%s' "$v"
 }
 
-# 找不到那一行時 grep 會回 1；不接住的話，set -e 會讓腳本不留紀錄就結束。
-TOKEN=$(grep -m1 '^ALERT_CRON_TOKEN=' .env | cut -d= -f2- || true)
+TOKEN=$(env_get ALERT_CRON_TOKEN)
 if [ -z "$TOKEN" ]; then
     echo "$(date '+%F %T') 未設定 ALERT_CRON_TOKEN，略過"
     exit 0

@@ -25,6 +25,8 @@ echarts.use([LineChart, PieChart, GaugeChart, BarChart, LinesChart, ScatterChart
  */
 
 const G = echarts.graphic.LinearGradient;
+/** ECharts 6 起會自己縮小繪圖區來容納座標文字。這裡的留白都是算好的，不讓它再動。 */
+const FIXED_GRID = { outerBoundsMode: "none" };
 // 動態效果只有開／關。原本還有「跟隨系統」，2026-09-12 使用者回饋：「跟隨系統這應該不用吧」——
 // 三個選項要使用者先搞懂「系統現在是開還是關」才知道自己選到什麼，多一層不必要的理解成本。
 // 系統設定仍然尊重：**第一次打開**時若系統要求減少動態，預設就是「關」。
@@ -422,6 +424,8 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
     // ECharts 沒指定字型時，在 Windows 用微軟雅黑（簡體字型）。改用頁面本身的字型（--bs-body）；
     // 要傳算好的字型名稱，ECharts 量字寬用 canvas，看不懂 CSS 變數。
     const textStyle = { fontFamily: vpRef.current ? getComputedStyle(vpRef.current).fontFamily : "sans-serif" };
+    // ECharts 6 起，標籤裡分段的小字會沿用整個標籤的粗細，免費額度的「/ 1000 次」會變粗；關掉才跟原本一樣。
+    const base = { textStyle, richInheritPlainLabel: false };
     const draw = () => {
     const init = (k: keyof typeof els) => {
       const el = els[k].current;
@@ -457,14 +461,14 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
     const daily = data.daily;
     const dTop = Math.ceil(Math.max(0.1, ...daily.map((d) => d.usd)) * 1.15 * 10) / 10;
     init("daily")?.setOption({
-      textStyle,
+      ...base,
       // 左側留白依最長的金額算：寫死的話金額到四位數就被切掉
-      grid: { left: Math.max(58, Math.ceil(textW(`12px ${textStyle.fontFamily}`, usd(dTop))) + 14), right: 22, top: 30, bottom: 30 },
+      grid: { ...FIXED_GRID, left: Math.max(58, Math.ceil(textW(`12px ${textStyle.fontFamily}`, usd(dTop))) + 14), right: 22, top: 30, bottom: 30 },
       tooltip: { ...TIP, trigger: "axis", formatter: (p: { dataIndex: number }[]) => { const d = daily[p[0].dataIndex]; return `${d.day}<br/><b style="font-size:15px">US$${d.usd.toFixed(4)}</b><br/>約 NT$${fmtInt(d.usd * FX)} · ${d.calls} 次呼叫${fxTip}`; } },
       xAxis: { type: "category", data: daily.map((d) => d.day), boundaryGap: false, axisLine: { lineStyle: { color: C.grid } }, axisTick: { show: false }, axisLabel: { color: C.muted, interval: 5, fontSize: 12 } },
       yAxis: { type: "value", max: dTop, splitNumber: 4, splitLine: { lineStyle: { color: C.grid, type: "dashed" } }, axisLabel: { color: C.muted, fontSize: 12, formatter: (v: number) => (v ? usd(v) : "0") } },
       series: [{
-        type: "line", smooth: !P.flat, showSymbol: false, data: daily.map((d) => d.usd),
+        type: "line", smooth: !P.flat, showSymbol: false, symbolSize: 4, data: daily.map((d) => d.usd),
         // 扁平外觀不用漸層、不用外光：那兩樣是另一種外觀的語彙
         lineStyle: P.flat
           ? { width: 2, color: P.daily[1] }
@@ -482,7 +486,7 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
       return { name: m.name, value: m.calls, col, itemStyle: { color: P.flat ? col : new G(0, 0, 1, 1, [{ offset: 0, color: tint(col, 0.25) }, { offset: 1, color: col }]) } };
     });
     init("mix")?.setOption({
-      textStyle,
+      ...base,
       tooltip: { ...TIP, trigger: "item", formatter: (p: { name: string; value: number; percent: number }) => `${p.name}<br/><b>${fmtInt(p.value)} 次</b>（${p.percent}%）` },
       legend: { orient: "vertical", right: 12, top: "middle", itemWidth: 10, itemHeight: 10, itemGap: 13, textStyle: { color: C.ink2, fontSize: 13 },
         data: mix.map((m) => ({ name: m.name, itemStyle: { color: m.col } })),
@@ -500,7 +504,7 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
     // 免費額度
     const pools = data.pools.slice(0, 3);
     init("free")?.setOption({
-      textStyle,
+      ...base,
       series: pools.map((p, i) => {
         const max = p.limit ?? Math.max(1, p.used);
         return {
@@ -577,8 +581,8 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
     // 上限 292：再大就把節點推進中央的投影圈裡了
     const gx = Math.round(Math.min(292, Math.max(190, (reserve + labelW + 18 - 0.08 * topoW) / 0.84)));
     init("topo")?.setOption({
-      textStyle,
-      grid: { left: gx, right: gx, top: 34, bottom: 34 },
+      ...base,
+      grid: { ...FIXED_GRID, left: gx, right: gx, top: 34, bottom: 34 },
       xAxis: { type: "value", min: 0, max: 100, show: false }, yAxis: { type: "value", min: 0, max: 100, show: false },
       tooltip: { ...TIP, trigger: "item", formatter: (p: { seriesType: string; name: string; data: { name: string; value: number } }) =>
         p.seriesType === "lines" ? `${p.data.name}<br/><b>${fmtInt(p.data.value)} 次</b>` : p.name },
@@ -591,8 +595,8 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
     const peakH = hours.indexOf(Math.max(...hours));
     const hMax = Math.max(5, ...hours);
     init("hour")?.setOption({
-      textStyle,
-      grid: { left: 46, right: 20, top: 26, bottom: 30 },
+      ...base,
+      grid: { ...FIXED_GRID, left: 46, right: 20, top: 26, bottom: 30 },
       tooltip: { ...TIP, trigger: "axis", axisPointer: { type: "shadow", shadowStyle: { color: "rgba(46,230,166,0.08)" } }, formatter: (p: { dataIndex: number; value: number }[]) => `${hourRows[p[0].dataIndex].tip}<br/><b>${p[0].value} 次</b>` },
       xAxis: { type: "category", data: hourRows.map((r) => r.label), axisLine: { lineStyle: { color: C.grid } }, axisTick: { show: false }, axisLabel: { color: C.muted, fontSize: 12, interval: 2 } },
       yAxis: { type: "value", max: Math.ceil(hMax * 1.25), splitNumber: 4, splitLine: { lineStyle: { color: C.grid, type: "dashed" } }, axisLabel: { color: C.muted, fontSize: 12 } },
@@ -615,8 +619,8 @@ export default function BigScreenClient({ data, numFont, initialSkin, assets }: 
     const amountW = Math.max(0, ...spend.map((s) =>
       textW(`600 13px ${numFont}`, usd(s.spendUsd)) + textW(`12px ${textStyle.fontFamily}`, `  ${twd(s.spendUsd)}`)));
     init("apps")?.setOption({
-      textStyle,
-      grid: { left: 136, right: Math.max(150, Math.ceil(12 + amountW + 14)), top: 14, bottom: 14 },
+      ...base,
+      grid: { ...FIXED_GRID, left: 136, right: Math.max(150, Math.ceil(12 + amountW + 14)), top: 14, bottom: 14 },
       tooltip: { ...TIP, trigger: "item", formatter: (p: { dataIndex: number }) => { const s = spend[p.dataIndex]; return `${s.name}<br/><b>US$${s.spendUsd.toFixed(4)}</b><br/>約 NT$${fmtInt(s.spendUsd * FX)} · ${fmtInt(s.calls)} 次${fxTip}`; } },
       xAxis: { type: "value", max: sMax, show: false },
       yAxis: { type: "category", data: spend.map((s) => s.name), axisLine: { show: false }, axisTick: { show: false },

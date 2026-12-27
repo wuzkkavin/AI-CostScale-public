@@ -16,6 +16,20 @@ export function allowedForRequest(
   return all ? null : selected;
 }
 
+/** 選模型時的說明：這個名稱底下一把金鑰都還沒填，選了也叫不到。 */
+export const NO_KEY_NOTE = "還沒填金鑰，不能用";
+
+/** Vertex 的模型還沒設定記帳專案，選了也叫不到。 */
+export const PROJECT_UNSET_NOTE = "專案還沒設定";
+
+/** 接入範例預設用哪個模型：優先挑免費的，第一次測試不花錢。叫不到的不挑，全都叫不到才照原本的順序。 */
+export function exampleModel(text: string[], all: string[], notes: Record<string, string>): string {
+  const pick = (t: string[], a: string[]) => t.find((m) => notes[m]?.includes("免費")) ?? t[0] ?? a[0];
+  const usable = (list: string[]) =>
+    list.filter((m) => !notes[m]?.includes(NO_KEY_NOTE) && !notes[m]?.includes(PROJECT_UNSET_NOTE));
+  return pick(usable(text), usable(all)) ?? pick(text, all) ?? "";
+}
+
 /**
  * 打開對話框時預設勾哪些。只有金鑰原本就沒限制才全勾；
  * 有限制卻對不上任何一個名稱時若改成全勾，直接按儲存就把限制整個拿掉了。

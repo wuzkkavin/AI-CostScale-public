@@ -104,6 +104,94 @@ def backup(path):
     return b
 
 
+# ── 讀 .env ──
+# 閘道拿到的值是 docker compose 讀出來的，所以這裡要跟它讀得一樣（規則用 docker compose config 逐項對照過，
+# 見 test-apply-upstream-key.py）。少認一種寫法，填好的金鑰就會變成「還沒填」，或被送錯內容而變成「已失效」。
+# 這一段在 apply-upstream-key.py、fetch-upstream-models.py、issue-key.py、local-setup.py 裡一字不差。沒有抽成共用檔，
+# 是因為主機上常常只更新其中一支，少了共用檔整支就跑不起來。要改就一起改，測試會比對。
+ENV_SPACE = r"[\t\v\f\r \x85\xa0]"
+ENV_KEY_RE = re.compile(r"(?:export%s+)?([\w.\-\[\]]+)%s*[=:]%s*" % (ENV_SPACE, ENV_SPACE, ENV_SPACE))
+ENV_QUOTED_RE = re.compile(r"\"((?:\\.|[^\"\\])*)\"|'((?:\\.|[^'\\])*)'", re.S)
+ENV_REF_RE = re.compile(r"\$(?:\$|([a-z_][a-z0-9_]*)|\{([a-z_][a-z0-9_]*)(?:(:?[-+?])|\}))", re.A | re.I)
+ENV_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "$": "$$"}
+
+
+def env_expand(text, known):
+    """展開 $名稱 與 ${名稱}。$$ 是一個 $；$ 後面不是名稱（例如 $1）就原樣留著。環境變數優先於前面讀到的值。"""
+    out = []
+    pos = 0
+    while True:
+        m = ENV_REF_RE.search(text, pos)
+        if not m:
+            return "".join(out) + text[pos:]
+        out.append(text[pos:m.start()])
+        pos = m.end()
+        name, op = m.group(1) or m.group(2), m.group(3)
+        if not name:
+            out.append("$")
+            continue
+        value = os.environ.get(name, known.get(name))
+        if op:
+            # 找到配對的右大括號，中間可以再包一層 ${...}
+            depth, end = 1, pos
+            while depth and end < len(text):
+                depth += {"{": 1, "}": -1}.get(text[end], 0)
+                end += 1
+            if depth:
+                return text   # 少了右大括號：compose 會直接報錯，這裡原樣留著
+            is_set = value is not None and (value != "" or op[0] != ":")
+            if op[-1] == "+" or (op[-1] == "-" and not is_set):
+                value = env_expand(text[pos:end - 1], known) if is_set or op[-1] == "-" else ""
+            pos = end
+        out.append(value or "")
+
+
+def env_entries(text):
+    """逐筆讀出 (名稱, 值, 起, 迄)。起迄是這一筆在 text 裡的位置，從名稱（或 export）到這一行或右引號為止。
+
+    同一個名稱出現兩次時兩筆都回，compose 用的是後面那一筆。讀不懂的行跳過。
+    """
+    out = []
+    known = {}
+    pos = 1 if text.startswith("\ufeff") else 0
+    while pos < len(text):
+        if text[pos].isspace():
+            pos += 1
+            continue
+        eol = text.find("\n", pos)
+        eol = len(text) if eol < 0 else eol
+        m = None if text[pos] == "#" else ENV_KEY_RE.match(text, pos)
+        if not m:
+            pos = eol
+            continue
+        q = ENV_QUOTED_RE.match(text, m.end())
+        if not q:
+            # 行尾註解的 # 前面要有半形空格才算，Tab 不算
+            value = env_expand(text[m.end():eol].split(" #", 1)[0].rstrip(), known)
+            end = m.start() + len(text[m.start():eol].rstrip("\r"))
+        elif q.group(2) is not None:
+            value = q.group(2).replace("\\'", "'")
+            end = q.end()
+        else:
+            value = env_expand(re.sub(r"\\([nrt$\"\\])", lambda e: ENV_ESCAPES.get(e.group(1), e.group(1)), q.group(1)), known)
+            end = q.end()
+        known[m.group(1)] = value
+        out.append((m.group(1), value, m.start(), end))
+        pos = end
+    return out
+# ── 讀 .env 結束 ──
+
+
+def read_env():
+    """整份 .env。不是 UTF-8 的位元組原樣留著，寫回去時一個都不會變。"""
+    with open(ENV_PATH, "rb") as f:
+        return f.read().decode("utf-8", "surrogateescape")
+
+
+def env_newline(text):
+    return "\r\n" if text.count("\r\n") * 2 > text.count("\n") else "\n"
+
+
 def env_pairs():
     """回「設定檔真的有引用」的那些環境變數的 變數名→值。只在記憶體用。
 
@@ -119,27 +207,12 @@ def env_pairs():
             wanted = set(re.findall(r"os\.environ/([A-Z][A-Z0-9_]*)", f.read()))
     except Exception:
         pass
-    out = {}
-    try:
-        with open(ENV_PATH, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                k, v = line.split("=", 1)
-                if k in wanted and v:
-                    out[k] = v
-    except Exception:
-        pass
-    return out
+    # 沒填的（含只有空白的）不列，儀表板看到缺了就知道是沒填
+    return {k: v for k, v in env_pairs_all().items() if k in wanted and v.strip()}
 
 
 def env_has(name):
-    with open(ENV_PATH, encoding="utf-8") as f:
-        for line in f:
-            if line.strip().startswith(name + "="):
-                return True
-    return False
+    return any(k == name for k, _v, _s, _e in env_entries(read_env()))
 
 
 def next_free(name):
@@ -297,28 +370,45 @@ def count_group(lines, model_name):
 
 
 def comment_out_env(name):
-    """把 `.env` 裡的 `NAME=...` 那一行改成註解，**不是刪掉**。
+    """把 `.env` 裡設定 NAME 的每一行改成註解，**不是刪掉**。其他行、換行格式都不動。
 
     為什麼保留值：移除是為了讓閘道不要再用這把金鑰，不是為了銷毀它。
-    留著（註解掉、檔案權限一樣 600）代表按錯了還救得回來——
+    留著（註解掉、檔案權限照舊）代表按錯了還救得回來——
     真正要作廢是去供應商後台停用，那件事這支腳本做不到也不該做。
+    同一個名稱寫了兩次就兩筆都要處理：只動一筆的話，另一筆會繼續生效。
     回傳有沒有真的動到。
     """
-    with open(ENV_PATH, encoding="utf-8") as f:
-        lines = f.readlines()
-    hit = False
-    out = []
-    for ln in lines:
-        if not hit and ln.strip().startswith(name + "="):
-            out.append("# [%s 由儀表板移除] %s" % (stamp(), ln.lstrip()))
-            hit = True
-        else:
-            out.append(ln)
-    if hit:
-        with open(ENV_PATH, "w", encoding="utf-8") as f:
-            f.writelines(out)
-        os.chmod(ENV_PATH, 0o600)
-    return hit
+    text = read_env()
+    nl = env_newline(text)
+    spans = [(s, e) for k, _v, s, e in env_entries(text) if k == name]
+    for start, end in reversed(spans):
+        before = text[text.rfind("\n", 0, start) + 1:start].strip("\ufeff \t")
+        after = text[end:].split("\n", 1)[0].strip()
+        text = "".join([
+            text[:start],
+            nl if before else "",       # 同一行前面還有別的設定
+            "# [%s 由儀表板移除] " % stamp(),
+            text[start:end].replace("\n", "\n# "),   # 引號裡可以換行，每一行都要變成註解
+            nl if after and not after.startswith("#") else "",
+            text[end:],
+        ])
+    if spans:
+        write_env(text.encode("utf-8", "surrogateescape"), "wb")
+    return bool(spans)
+
+
+def write_env(data, mode):
+    """原地寫入，擁有者不變；權限照舊，只收掉「其他人」的部分。"""
+    with open(ENV_PATH, mode) as f:
+        f.write(data)
+    os.chmod(ENV_PATH, os.stat(ENV_PATH).st_mode & 0o770)
+
+
+def append_env(provider, name, key):
+    nl = env_newline(read_env())
+    # .env 裡的 $ 是引用變數，金鑰本身有 $ 時要寫成 $$ 才讀得回原樣
+    write_env(nl.join(["", "# %s 由儀表板新增（%s）" % (provider, stamp()), "%s=%s" % (name, key.replace("$", "$$")), ""])
+              .encode("utf-8"), "ab")
 
 
 def gateway_ok(timeout_s=90):
@@ -395,22 +485,11 @@ def find_entries_by_group(lines, model_name):
 
 
 def env_pairs_all():
-    """整份 .env。只在記憶體用，不寫出去。"""
-    out = {}
+    """整份 .env 的 變數名→值。只在記憶體用，不寫出去。讀不到時是空的。"""
     try:
-        with open(ENV_PATH, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                k, v = line.split("=", 1)
-                v = v.strip()
-                if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
-                    v = v[1:-1]
-                out[k.strip()] = v
+        return {k: v for k, v, _s, _e in env_entries(read_env())}
     except Exception:
-        pass
-    return out
+        return {}
 
 
 def catalog_has(backend):
@@ -1152,10 +1231,7 @@ def process(req_path):
 
     try:
         # .env 追加
-        with open(ENV_PATH, "a", encoding="utf-8") as f:
-            f.write("\n# %s 由儀表板新增（%s）\n%s=%s\n"
-                    % (req["provider"], stamp(), req["envVar"], req["key"]))
-        os.chmod(ENV_PATH, 0o600)
+        append_env(req["provider"], req["envVar"], req["key"])
 
         # config 插入
         new_lines = (lines[:end] + (build_new_group(req) if new_group else ["\n"] + build_entry(req))

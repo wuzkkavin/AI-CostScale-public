@@ -97,7 +97,13 @@ for v in ("AIzaSyReal", "gsk_abc", "sk-abc"):
     assert not entry.is_placeholder(v), repr(v)
 ok("佔位值的判斷：空值、placeholder、change-me 開頭（不分大小寫）")
 
-# 8. build_config：有 yaml 模組時，實際讀寫設定檔
+# 8. 同一個模型的格子各種留空法混著放：整格留空、KEY=""（compose 讀成空字串）、只有空白、整行沒有、範本字，都不載入
+env8 = {"GEMINI_FREE_KEY_1": "AIza-fake-1", "GEMINI_FREE_KEY_2": "", "GEMINI_FREE_KEY_3": "   ", "GEMINI_FREE_KEY_5": "placeholder"}
+kept8, _ = entry.filter_deployments(sample(), env8)
+assert names(kept8, "gemini-flash-free") == ["GEMINI_FREE_KEY_1"], names(kept8, "gemini-flash-free")
+ok("留空、空引號、只有空白、整行沒有：跟範本字一樣不載入，不會輪到它而失敗")
+
+# 9. build_config：有 yaml 模組時，實際讀寫設定檔
 try:
     import yaml  # noqa: F401
 except ImportError:

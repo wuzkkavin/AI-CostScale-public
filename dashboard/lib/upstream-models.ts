@@ -276,7 +276,8 @@ export async function listExpiringGatewayModels(daysAhead = 10): Promise<Expirin
     const seen = new Set<string>();
     const out: ExpiringModel[] = [];
     for (const d of deployments) {
-      if (seen.has(d.backendModel)) continue;
+      // 一把金鑰都還沒填的，本來就沒在用，不提醒。
+      if (d.noKey || seen.has(d.backendModel)) continue;
       seen.add(d.backendModel);
       const prov = providerOfBackend(d.backendModel);
       if (!prov) continue;
